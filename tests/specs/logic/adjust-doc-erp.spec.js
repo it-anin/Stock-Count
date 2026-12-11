@@ -1,4 +1,4 @@
-// ใบ 📦 ปรับปรุงสินค้า: 🧾 ตรวจกับ ERP (ต.ค. 2026 · ผู้ใช้สั่ง — สาขายาเท่านั้น · Export ตามตัวกรองที่เลือก)
+// ใบ 📦 ปรับปรุงสินค้า: 🧾 ตรวจกับ ERP (ต.ค. 2026 · ผู้ใช้สั่ง — สาขายา · 11 ธ.ค. 2026 เพิ่มหัวหน้าคลัง WH (ADJ_ERP_WH — เทสของ WH อยู่ที่ wh-stock-validate.spec.js) · Export ตามตัวกรองที่เลือก)
 //   เภสัชแนบ R16.104 (ORDS) / R16.103 (IRPS) ที่ Export จาก ProMaxx → เห็นว่าแถวไหนในใบ "ทำเข้า ERP แล้ว" (ระบบไม่มี issuedAt)
 //   สวิตช์ ADJUST_DOC_ERP_CHECK (ปิด = หน้าตา/Export เท่าเดิมทุกจุด) · เก็บผลที่ stock_sessions/{branch}_adjerp ผูก countResetAt
 //
@@ -9,7 +9,7 @@
 //   4. ★ สถานะต่อแถว: เข้าแล้ว/บางส่วน/เกิน/ยังไม่เข้า/ทิศตรงข้าม/ไม่ส่ง · ขอบล่างรายแถว (ใบก่อนวันที่นับไม่นับ) · ค่าที่แก้ใช้เป็นยอดที่ต้องส่ง · หลายใบรวมกัน
 //   5. แสดงผล: คอลัมน์ ERP/ชิป/สรุป "มีใน ERP แต่ไม่อยู่ในแท็บ" เฉพาะแท็บที่มีไฟล์ · ไม่มีไฟล์ = หน้าตาเดิม
 //   6. ★ ตัวกรอง + แบ่งหน้า + Export: กรองแล้วหน้า 1 · ลำดับต่อเนื่อง · Export จากหน้า 2 ได้ทุกแถวของตัวกรอง · "ทั้งหมด" = Text เท่าเดิมทุกไบต์ · Excel +3 คอลัมน์ · เตือนส่งซ้ำ
-//   7. ทางถอย/ขอบเขต: สวิตช์ปิด = เดิมทุกจุด · WH ไม่เห็นอะไร · ตัวกรองรีเซ็ตเมื่อเปิดป็อปอัพ · แท็บที่ไม่มีไฟล์ไม่ถูกกรอง
+//   7. ทางถอย/ขอบเขต: สวิตช์ปิด = เดิมทุกจุด · WH ปิด ADJ_ERP_WH = ไม่เห็นอะไร (ทางถอย) · พนักงานคลัง (warehouse) ไม่เห็นแม้เปิดสวิตช์ · ตัวกรองรีเซ็ตเมื่อเปิดป็อปอัพ · แท็บที่ไม่มีไฟล์ไม่ถูกกรอง
 //   8. cloud: บันทึก/อ่าน {branch}_adjerp (fake Firestore) · แนบไฟล์ที่สองรวมกับของบน cloud · รอบนับใหม่ = ว่าง · บันทึกล้ม/ใหญ่เกิน = เฉพาะเครื่องนี้ + บอก · ผลอ่านที่ถูกแซงถูกทิ้ง
 //   9. การ์ด/ไฟล์: นามสกุลผิด → error ไม่ค้าง "กำลังตรวจ" · logout ล้าง
 //  10. รายงานเคลื่อนไหวสินค้า (CF_ 45 คอลัมน์ · 7 ต.ค. 2026 · ผู้ใช้สั่ง — ไม่มี FCANCEL · ไม่มีป้ายบนการ์ด · ไม่มีสวิตช์): ผลเท่า R16 ทุกฟิลด์ · เวลาจาก TRANDATE · ด่านสาขา/คลังชุดเดียวกัน
@@ -580,7 +580,7 @@ test('★ ตัวกรอง + แบ่งหน้า + Export: กรอ�
   await closeApp(app);
 });
 
-test('ทางถอย/ขอบเขต: สวิตช์ปิด = เดิมทุกจุด · WH ไม่เห็นอะไร · ตัวกรองรีเซ็ตเมื่อเปิดป็อปอัพ · แท็บที่ไม่มีไฟล์ไม่ถูกกรอง', async ({ browser }) => {
+test('ทางถอย/ขอบเขต: สวิตช์ปิด = เดิมทุกจุด · WH ปิด ADJ_ERP_WH = ไม่เห็นอะไร · พนักงานคลังไม่เห็น · ตัวกรองรีเซ็ตเมื่อเปิดป็อปอัพ · แท็บที่ไม่มีไฟล์ไม่ถูกกรอง', async ({ browser }) => {
   const app = await boot(browser);
   await seedScenario(app.page);
   await upload(app.page, [{ name: 'r16104.csv', rows: FILE_O }]);
@@ -619,15 +619,27 @@ test('ทางถอย/ขอบเขต: สวิตช์ปิด = เ�
   await app.page.evaluate(() => { ADJUST_DOC_ERP_CHECK = true; _refreshAdjCards(); renderAdjustDocTable(); });
   expect((await read(app.page)).head).toHaveLength(10);
 
-  // WH (หัวหน้าคลัง) — ผู้ใช้เลือกสาขายาเท่านั้น: ไม่มีการ์ด/คอลัมน์แม้มีผลค้างในหน่วยความจำ · แนบไฟล์ไม่ทำอะไร
+  // WH (หัวหน้าคลัง) — 11 ธ.ค. 2026 เปิดชุด 🧾 ให้ WH แล้ว (ADJ_ERP_WH · ที่เปิดอยู่ตรึงที่ wh-stock-validate.spec.js)
+  // ที่นี่ตรึง "ทางถอย": ปิด ADJ_ERP_WH = เท่าก่อนเปิด — ไม่มีการ์ด/คอลัมน์แม้มีผลค้างในหน่วยความจำ · แนบไฟล์ไม่ทำอะไร
   await seedScenario(app.page, { branch: 'WH', role: 'supervisor' });
-  await app.page.evaluate(({ EPOCH }) => { _adjErp = { branch: 'WH', epoch: EPOCH, docs: {}, cover: { ORDS: { fromDay: '2026-09-18', toAt: '2026-09-26 18:30' } } }; _refreshAdjCards(); renderAdjustDocTable(); }, { EPOCH });
+  await app.page.evaluate(({ EPOCH }) => {
+    ADJ_ERP_WH = false;
+    _adjErp = { branch: 'WH', epoch: EPOCH, docs: {}, cover: { ORDS: { fromDay: '2026-09-18', toAt: '2026-09-26 18:30' } } }; _refreshAdjCards(); renderAdjustDocTable();
+  }, { EPOCH });
   r = await read(app.page);
   expect(r).toMatchObject({ card: null, bar: null });
   expect(r.head).toHaveLength(9);
   const before = await toastCount(app.page);
   await upload(app.page, [{ name: 'r16104.csv', rows: FILE_O }]);
   expect(await toastCount(app.page)).toBe(before);
+  // พนักงานคลัง (warehouse) — แม้เปิดสวิตช์ก็ไม่เห็น: เฉพาะหัวหน้าคลัง (supervisor)
+  await app.page.evaluate(({ EPOCH }) => {
+    ADJ_ERP_WH = true; currentRole = 'warehouse';
+    _adjErp = { branch: 'WH', epoch: EPOCH, docs: {}, cover: { ORDS: { fromDay: '2026-09-18', toAt: '2026-09-26 18:30' } } }; _refreshAdjCards(); renderAdjustDocTable();
+  }, { EPOCH });
+  r = await read(app.page);
+  expect(r).toMatchObject({ card: null, bar: null });
+  expect(r.head).toHaveLength(9);
   await closeApp(app);
 });
 

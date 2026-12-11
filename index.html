@@ -811,7 +811,7 @@
         <h3 style="margin-bottom:12px;">ปรับปรุงสต็อก</h3>
         <button class="stock-list-btn" onclick="openAdjustDocPopup()" style="background:linear-gradient(135deg,#9b5de5,#6a3cb5);box-shadow:0 2px 8px rgba(106,60,181,0.25);"><span>📦 ปรับปรุงสินค้า</span><span class="scount" id="adjustDocCount" style="background:rgba(255,255,255,0.25);">0</span></button>
       </div>
-      <!-- ✅ Stock Validate (14 ต.ค. 2026 · สาขายา SRC/KKL/SSS · เภสัช Desktop) — ซ่อนจนกว่า _refreshStockValidate จะเปิด · badge = จำนวน "ไม่ตรง" -->
+      <!-- ✅ Stock Validate (14 ต.ค. 2026 · สาขายา SRC/KKL/SSS · เภสัช Desktop · 11 ธ.ค. 2026 + หัวหน้าคลัง WH Desktop — ADJ_ERP_WH) — ซ่อนจนกว่า _refreshStockValidate จะเปิด · badge = จำนวน "ไม่ตรง" -->
       <div class="panel-card" id="stockValidatePanel" style="padding:14px;display:none;">
         <h3 style="margin-bottom:12px;">Stock Validate</h3>
         <button class="stock-list-btn" onclick="openStockValidatePopup()" style="background:linear-gradient(135deg,#1a9e5c,#0b7a43);box-shadow:0 2px 8px rgba(26,158,92,0.25);"><span>✅ Stock Validate</span><span class="scount" id="stockValidateCount" style="background:rgba(255,255,255,0.25);">—</span></button>
@@ -10663,7 +10663,7 @@ function _adjExportBusy(){
 //   ⏳ IRPS ใน R16.103 ยังไม่ได้ยืนยันกับไฟล์จริง · R16 ไม่มีคอลัมน์ LOT → เทียบ "SKU + จำนวนรวม (BASEQUANTITY) + วันที่" · ORDS 1 ใบแยกบรรทัดตาม LOT → รวมต่อ SKU
 // ผล ERP เป็น "ตัวอ่าน" — ไม่เปลี่ยนสถานะ/ตัวเลขในใบ · ไม่แตะ loadR16 (สูตร Confirm) · บรรทัด Export Text รูปแบบเดิมทุกไบต์
 // Export ตามตัวกรอง ERP ที่เลือก (ผู้ใช้เลือก) · ค่าเริ่มต้น "ทั้งหมด" = ไฟล์เดิมทุกไบต์ · ตาราง/แบ่งหน้า/Export ใช้ประตูเดียว _adjustDocViewRows
-// เก็บที่ stock_sessions/{branch}_adjerp ผูก countResetAt (รอบใหม่ = ว่างเอง ไม่ต้องแก้ startNewCount) · สาขายาเท่านั้น (ผู้ใช้เลือก — WH ไม่เห็นอะไรเปลี่ยน)
+// เก็บที่ stock_sessions/{branch}_adjerp ผูก countResetAt (รอบใหม่ = ว่างเอง ไม่ต้องแก้ startNewCount) · สาขายา + หัวหน้าคลัง WH (ADJ_ERP_WH · 11 ธ.ค. 2026 — เดิมสาขายาเท่านั้น)
 // ADJUST_DOC_ERP_CHECK=false = ไม่มีการ์ด/คอลัมน์/ตัวกรอง/คำเตือน · ตาราง/Export เท่าเดิมทุกจุด (ทางถอย — เทสสลับได้)
 let ADJUST_DOC_ERP_CHECK=true;
 const ADJ_ERP_TYPES=['ORDS','IRPS'];                    // ORDS = ใบปรับปรุงลด (ขาด) · IRPS = ใบปรับปรุงเพิ่ม (เกิน)
@@ -10679,6 +10679,8 @@ const ADJ_ERP_MOVE_COLS={SYSWAREHOUSEID:'CF_TSYSWAREHOUSEID',TRANDATE:'TRANDATE'
 // SRC อยู่ SYSBRANCHID 0 เดียวกับคลังชากค้อ — แยกด้วย SYSWAREHOUSEID: 1 = หน้าร้าน (SRC · ตรง R01 Front Store) · 0 = คลัง (ใบของคลังห้ามนับเป็นของ SRC)
 const ADJ_ERP_SRC_BRANCH_ID='0';
 const ADJ_ERP_SRC_WAREHOUSE='1';
+// WH (11 ธ.ค. 2026): คลังกลาง = สาขา 0 คลัง 0 — ตัวอ่านเก็บเฉพาะคลัง 0 (ใบของหน้าร้านห้ามนับเป็นของ WH) · ยืนยันกับไฟล์จริงของคลัง: ทั้ง 3,625 แถว CF_TSYSBRANCHID 0 / CF_TSYSWAREHOUSEID 0
+const ADJ_ERP_WH_WAREHOUSE='0';
 const ADJ_ERP_MAX_KB=800;
 let _adjErp=null;          // {branch, epoch, docs:{เลขที่ใบ:{no,type,day,at,items:{sku:qty}}}, cover:{ORDS?,IRPS?}, branchName, note, updatedBy, updatedAt, localOnly}
 let _adjErpFilter='all';   // 'all' | 'none' (ยังไม่เข้า) | 'done' (เข้าแล้ว) | 'issue' (ไม่ตรง: บางส่วน/เกิน/ทิศตรงข้าม)
@@ -10693,7 +10695,15 @@ const ADJ_ERP_STATE_UI={
   skip:{text:'— ไม่ส่ง',plain:'ไม่ส่ง (แก้เป็น 0)',color:'var(--text3)'},
 };
 const ADJ_ERP_FILTER_LABEL={none:'⬜ ยังไม่เข้า ProMaxx',done:'✅ เข้า ProMaxx แล้ว',issue:'⚠️ ไม่ตรงกับ ProMaxx'};
-function _adjErpEnabled(){return ADJUST_DOC_ERP_CHECK&&_isPharmacyBranch()&&(currentRole==='pharmacist'||currentRole==='supervisor');}
+// ── WH (11 ธ.ค. 2026 · ผู้ใช้สั่ง "Stock Validate ของคลังเหมือนสาขายา" · ตัดสินใจ S1 = เปิดชุด 🧾 ทั้งก้อนให้ WH) ──
+// หัวหน้าคลัง (supervisor) บน Desktop เท่านั้น — พนักงานคลัง/PDA ไม่เห็น · ใช้ gate เดียวกับสาขายา (_adjErpEnabled) จึงได้ทั้งชุดพร้อมกัน:
+//   การ์ด 🧾 แนบ R02.102 · คอลัมน์ ✅/⬜/⚠️ + ชิป + Export ตามตัวกรองใน 📦 · ป็อปอัพ "เอกสารปรับปรุง LOT สินค้า" + รับทราบ (WH_adjerpack) · ✅ Stock Validate
+//   ❌ ไม่รวม: การ์ดสถิติ "Stock Adj เข้าระบบ" (_adjErpCardOn ยังสาขายาเท่านั้น — การ์ดที่ 4 ของ WH = "Recheck ทั้งหมด" ตั้งใจให้ต่าง) · 📥 นำเข้า Report (_adjHistImportEnabled มีด่านสาขายาแยก)
+// ProMaxx: WH = สาขา 0 คลัง 0 · SRC = สาขา 0 คลัง 1 — SYSBRANCHID เดียวกัน ตัวอ่านไฟล์แยกด้วย SYSWAREHOUSEID (ดู _parseAdjErpRows) · ยืนยัน WH กับไฟล์จริงของคลัง 11 ธ.ค. 2026
+// ADJ_ERP_WH=false = WH เท่าเดิมทุกจุด (ทางถอย — เทสสลับได้) · เอกสาร WH_adjerp/WH_adjerpack ที่ค้างบน cloud ไม่มีโค้ดอ่าน (ไม่ต้อง migrate)
+let ADJ_ERP_WH=true;
+function _adjErpWhOn(){return ADJ_ERP_WH&&ADJUST_DOC_ERP_CHECK&&currentBranch==='WH'&&currentRole==='supervisor';}
+function _adjErpEnabled(){return ADJUST_DOC_ERP_CHECK&&((_isPharmacyBranch()&&(currentRole==='pharmacist'||currentRole==='supervisor'))||_adjErpWhOn());}
 // ── การ์ดสถิติใบที่ 4 ของสาขายา: "Stock Adj เข้าระบบ" X / Y (9 ต.ค. 2026 · ผู้ใช้สั่ง — แทนการ์ด "รอรีเช็ค") ──
 // X = รายการที่ ERP (R02.102/R16 ที่แนบที่การ์ด 🧾) มีใบทิศเดียวกันจำนวนรวมเท่ากันพอดี · Y = รายการที่ต้องปรับทั้งหมดของรอบนี้ (รวมที่เข้าแล้ว) — ดู _adjErpCardStats
 // ทุก role ในสาขายา (ผู้ช่วย PDA/คอม + เภสัช) → ผู้ช่วยอ่านผล ERP ได้ (อ่านอย่างเดียว · การ์ด 🧾/อัปไฟล์ยังล็อกเภสัช/หัวหน้า) + ฟัง {branch}_adjerp แบบ realtime (startAdjErpListener)
@@ -10723,6 +10733,8 @@ function _adjErpRound(n){return Math.round(Number(n||0)*1000)/1000;}
 //   coverage: ไฟล์มีเอกสารขึ้นต้น O = รายงานขาออก (R16.104) ⇒ ตรวจ ORDS ได้แม้ยังไม่มีใบ ORDS สักใบ (= "ยังไม่เข้า" ไม่ใช่ "ไม่มีข้อมูล")
 //             ขึ้นต้น I = รายงานขาเข้า (R16.103) ⇒ ตรวจ IRPS · ช่วงของไฟล์ = เอกสารแรก–สุดท้ายของขานั้น (ทุกคลังในไฟล์)
 //   ด่านสาขา: หลาย SYSBRANCHID = ปฏิเสธ · SRC ต้องเป็น 0 + เก็บเฉพาะ SYSWAREHOUSEID 1 · KKL/SSS ต้องไม่ใช่ 0 (ของชากค้อ)
+//             WH (11 ธ.ค. 2026) ต้องเป็น 0 + เก็บเฉพาะ SYSWAREHOUSEID 0 ("Warehouse" — ไฟล์จริงของคลังเป็น 0/0 ทุกแถว) · ไฟล์ที่ไม่มีบรรทัดของคลัง 0 เลย (เช่น Export หน้าร้านมา) = ปฏิเสธ ไม่ใช่ "ไม่มีใบ"
+//             ⚠️ ห้ามเพิ่มคีย์ใหม่ใน stats/res — เทสเดิมเทียบ stats ด้วย toEqual (ผู้เรียกที่ต้องรู้สาขา เช่น _adjErpNote ส่ง branch เข้าไปเอง)
 //   ใบที่ลงวันก่อนวันเริ่มรอบนับ = ทิ้ง · ใบยกเลิก (FCANCEL=1) = จดเลขไว้ลบตอนรวม · บรรทัดที่ทิ้งทุกแบบนับใน stats (โชว์บนการ์ด ไม่หายเงียบ)
 //   รับ 2 รูปแบบ (เลือกจากหัวไฟล์): R16 · รายงานเคลื่อนไหวสินค้า (ADJ_ERP_MOVE_COLS — ไม่มี FCANCEL จึงไม่มีใบยกเลิกให้ตัด · ด่านสาขา/คลังชุดเดียวกัน อ่านจาก CF_TSYSBRANCHID/CF_TSYSWAREHOUSEID)
 //   ⚠️ ใช้ร่วมกับ 📥 นำเข้าประวัติ (handleAdjHistImportFiles) — แก้ที่นี่ = กระทบทั้งสองที่
@@ -10743,10 +10755,14 @@ function _parseAdjErpRows(rows,branch,epochIso){
   const cell=(r,i)=>(r[i]??'').toString().trim();
   const epochDay=_adjErpDayOf(epochIso);
   const branchIds=new Set();const win={};const docs=new Map();const cancelled=new Set();
+  // คลังที่ต้องเก็บ: SRC = หน้าร้าน (1) · WH = คลังกลาง (0) · KKL/SSS = ไม่กรองคลัง (null) — SRC กับ WH ใช้ SYSBRANCHID 0 เหมือนกัน แยกกันด้วยคลังเท่านั้น
+  const wantWh=branch==='SRC'?ADJ_ERP_SRC_WAREHOUSE:branch==='WH'?ADJ_ERP_WH_WAREHOUSE:null;
+  let whLines=0;   // WH: จำนวนบรรทัด (ทุกชนิดเอกสาร) ของคลัง 0 — 0 = ไม่ใช่ไฟล์ของคลัง (กันไฟล์หน้าร้านที่รหัสสาขาเป็น 0 เหมือนกันผ่านเป็น "ไม่มีใบ")
   for(let i=1;i<rows.length;i++){
     const r=rows[i];if(!r||!r.length)continue;
     const no=cell(r,col.TRANNO).toUpperCase();if(!no)continue;
     const bid=cell(r,col.SYSBRANCHID);if(bid!=='')branchIds.add(bid);
+    if(branch==='WH'&&cell(r,col.SYSWAREHOUSEID)===ADJ_ERP_WH_WAREHOUSE)whLines++;
     if(!res.branchName&&nameIdx>=0)res.branchName=cell(r,nameIdx);
     const d=parseTranDate(cell(r,col.TRANDATE));
     const side=no[0]==='O'?'ORDS':no[0]==='I'?'IRPS':'';
@@ -10755,7 +10771,7 @@ function _parseAdjErpRows(rows,branch,epochIso){
     const type=ADJ_ERP_TYPES.find(t=>no.startsWith(t));if(!type)continue;
     stats.adjLines++;
     if(col.FCANCEL>=0&&cell(r,col.FCANCEL)==='1'){cancelled.add(no);continue;}
-    if(branch==='SRC'&&cell(r,col.SYSWAREHOUSEID)!==ADJ_ERP_SRC_WAREHOUSE){stats.otherWh++;continue;}
+    if(wantWh!==null&&cell(r,col.SYSWAREHOUSEID)!==wantWh){stats.otherWh++;continue;}
     const sku=cell(r,col.ITEMID);
     const qRaw=cell(r,col.BASEQUANTITY).replace(/,|\s/g,'');
     const q=qRaw===''?NaN:Number(qRaw);
@@ -10771,7 +10787,9 @@ function _parseAdjErpRows(rows,branch,epochIso){
   const who=res.branchName?` · ${res.branchName}`:'';
   if(!bid){res.error='ไม่พบรหัสสาขา (SYSBRANCHID) ในไฟล์';return res;}
   if(branch==='SRC'&&bid!==ADJ_ERP_SRC_BRANCH_ID){res.error=`ไฟล์ไม่ใช่ของสาขา SRC (SYSBRANCHID ${bid}${who})`;return res;}
-  if(branch!=='SRC'&&bid===ADJ_ERP_SRC_BRANCH_ID){res.error=`ไฟล์เป็นของสาขาชากค้อ (SYSBRANCHID 0${who}) ไม่ใช่ ${branch}`;return res;}
+  if(branch==='WH'&&bid!==ADJ_ERP_SRC_BRANCH_ID){res.error=`ไฟล์ไม่ใช่ของคลังกลาง WH (SYSBRANCHID ${bid}${who})`;return res;}   // WH ใช้รหัสสาขา 0 เหมือน SRC (คลัง 0 ต่างจากหน้าร้าน 1)
+  if(branch!=='SRC'&&branch!=='WH'&&bid===ADJ_ERP_SRC_BRANCH_ID){res.error=`ไฟล์เป็นของสาขาชากค้อ (SYSBRANCHID 0${who}) ไม่ใช่ ${branch}`;return res;}
+  if(branch==='WH'&&!whLines){res.error='ไม่พบรายการของคลังกลาง (SYSWAREHOUSEID 0) ในไฟล์ — Export ของคลัง ไม่ใช่หน้าร้าน';return res;}
   if(!win.ORDS&&!win.IRPS){res.error=stats.badDate?'อ่านวันที่ (TRANDATE) ในไฟล์ไม่ได้':'ไม่พบเอกสาร ORDS/IRPS ในไฟล์ (TRANNO)';return res;}
   for(const no of cancelled)docs.delete(no);
   for(const t of ADJ_ERP_TYPES)if(win[t])res.cover[t]={fromDay:_adjErpDayKey(win[t].from),toAt:_adjErpAtKey(win[t].to)};
@@ -10796,9 +10814,10 @@ function _mergeAdjErp(prev,parsed,meta={}){
   return {docs,cover,branchName:parsed.branchName||(prev&&prev.branchName)||''};
 }
 // สิ่งที่ถูกกรองออกจากไฟล์ — โชว์บนการ์ด (ไม่หายเงียบ)
-function _adjErpNote(p){
+function _adjErpNote(p,branch){
   const s=p&&p.stats||{};const parts=[];
-  if(s.otherWh)parts.push(`ข้ามใบของคลังชากค้อ ${s.otherWh} บรรทัด`);
+  // otherWh = บรรทัดของ "อีกคลังหนึ่ง" ในไฟล์ — SRC (หน้าร้าน) ข้ามของคลังชากค้อ · WH (คลังกลาง) ข้ามของหน้าร้าน (stats ไม่มีคีย์สาขา — ส่งสาขาเข้ามาเอง)
+  if(s.otherWh)parts.push(branch==='WH'?`ข้ามใบของหน้าร้าน ${s.otherWh} บรรทัด`:`ข้ามใบของคลังชากค้อ ${s.otherWh} บรรทัด`);
   if(s.cancelledDocs)parts.push(`ใบยกเลิก ${s.cancelledDocs} ใบ`);
   if(s.beforeRound)parts.push(`ก่อนเริ่มรอบนับ ${s.beforeRound} บรรทัด`);
   if(s.bad)parts.push(`ข้อมูลไม่ครบ ${s.bad} บรรทัด`);
@@ -10943,7 +10962,7 @@ function _adjErpOutsideBtnHtml(list){
   if(!parts.length)parts.push(`ℹ️ ${ADJ_ERP_OUT_TITLE} <b>${list.length}</b>`);
   return `<button type="button" id="adjErpOutsideBtn" class="adj-erp-outside-btn${c.warn?' warn':''}" onclick="openAdjErpOutsidePopup()" title="${ADJ_ERP_OUT_TITLE}: ตรวจสอบรายการเอกสาร ORDS/IRPS ที่มีการเพิ่มเข้า ProMaxx — กดเพื่อดูรายการ">${parts.join(' · ')}</button>`;
 }
-function _adjErpStatusLabel(s){return({pass:'✅ Pass',stock_adjustment:'Stock Adj',audit:'รอรีเช็ค',pending:'ยังไม่นับ',scanning:'กำลังนับ'})[s]||(s?s:'— ไม่อยู่ในรอบนับ');}
+function _adjErpStatusLabel(s){return({pass:'✅ Pass',stock_adjustment:'Stock Adj',audit:currentBranch==='WH'?'รอ Recheck':'รอรีเช็ค',pending:'ยังไม่นับ',scanning:'กำลังนับ'})[s]||(s?s:'— ไม่อยู่ในรอบนับ');}
 function openAdjErpOutsidePopup(){
   if(!_adjErpEnabled()||!ADJ_ERP_LOT_AWARE)return;
   _adjErpAckEdit='';
@@ -11130,7 +11149,7 @@ function _adjErpWithTimeout(p,ms){let t;return Promise.race([p,new Promise((_,re
 // รวม + บันทึกใน transaction (อ่าน-รวม-เขียน — สองเครื่องแนบพร้อมกันไม่ทับกัน) · บันทึกไม่ได้ = ใช้ในเครื่องนี้ + บอกผู้ใช้ (ห้ามเงียบ)
 async function _applyAdjErpUpload(parsedList,branch,epoch){
   const meta={at:new Date().toISOString(),by:currentUser||''};
-  const note=parsedList.map(_adjErpNote).filter(Boolean).join(' · ');
+  const note=parsedList.map(p=>_adjErpNote(p,branch)).filter(Boolean).join(' · ');   // ⚠️ ห้ามส่ง _adjErpNote ตรงๆ ให้ map — พารามิเตอร์ตัวที่ 2 จะเป็นเลขลำดับ ไม่ใช่สาขา
   const mergeAll=prev=>{let m=prev;for(const p of parsedList)m=_mergeAdjErp(m,p,meta);return {...m,note};};
   let txMerged=null,saved=false,fail='';
   if(_db){
@@ -11175,12 +11194,14 @@ async function _loadAdjErpFromCloud(){
 // อ่านอย่างเดียว → ไม่หยุดใน Admin Mode · start ใน initAfterLogin/selectEmployee · stop ใน selectBranch · สวิตช์ปิด = ไม่ฟัง (การ์ด 🧾 อ่านตอนเปิดป็อปอัพเหมือนเดิม)
 let _adjErpUnsubscribe=null;
 function stopAdjErpListener(){if(_adjErpUnsubscribe){_adjErpUnsubscribe();_adjErpUnsubscribe=null;}}
+// ใครต้องฟัง doc นี้: ทุก role สาขายา (การ์ดสถิติ) + หัวหน้าคลัง WH (✅ Stock Validate — ป้ายบนปุ่มขยับเองเมื่อเครื่องอื่นแนบไฟล์) · ⛔ ห้ามผูกกับ _adjErpCardOn เฉยๆ (การ์ดสถิติเป็นของสาขายาอย่างเดียว)
+function _adjErpListenOn(){return _adjErpCardOn()||_adjErpWhOn();}
 function startAdjErpListener(){
   stopAdjErpListener();
-  if(!_db||!_adjErpCardOn())return;
+  if(!_db||!_adjErpListenOn())return;
   const branch=currentBranch;
   _adjErpUnsubscribe=_adjErpRef(branch).onSnapshot(snap=>{
-    if(currentBranch!==branch||!_adjErpCardOn())return;
+    if(currentBranch!==branch||!_adjErpListenOn())return;
     const epoch=_countResetAt||'';
     const st=snap.exists?_adjErpFromDoc(snap.data(),epoch):null;
     const cur=_adjErpCurrent();
@@ -11213,7 +11234,7 @@ function _adjErpItemNeed(sku,sd){
     return{reason:'status:'+sd.status};
   }
   const si=state.skuMap.get(sku);if(!si)return{reason:'noSku'};
-  let ev=_adjustDocDiff(sku,sd,si,false),stale=false;
+  let ev=_adjustDocDiff(sku,sd,si,currentBranch==='WH'),stale=false;   // WH: ยอดวัน Recheck ที่แช่ไว้ (ไม่มีด่านความสด) — ตัวเดียวกับใบ 📦 (_buildAdjustDocRows ส่ง wh=currentBranch==='WH')
   if(!ev){
     if(sd.status==='audit')return{reason:_isReopenedAudit(sku)?'reopened':'noBasis'};   // ยังไม่รู้ว่าต้องปรับเท่าไร
     // รายการที่ไม่ใช่ audit ได้ null ทางเดียว = ยอดนับหมดอายุ (stale · เงื่อนไขเดียวกับ _adjustDocAudit)
@@ -11296,7 +11317,7 @@ function _svAppStatus(sd){
   if(sd.status==='pending')return 'ยังไม่ได้นับ';
   if(sd.status==='scanning')return 'นับแล้ว · รอ Confirm';
   if(sd.status==='pass')return 'Pass';
-  if(sd.status==='audit')return sd.backorder?'ค้างส่ง':'รอรีเช็ค';
+  if(sd.status==='audit')return sd.backorder?'ค้างส่ง':currentBranch==='WH'?'รอ Recheck':'รอรีเช็ค';   // WH เรียก audit ว่า Recheck (_auditTerm) — หัวหน้าคลังยังไม่ได้ยืนยันรีเช็ค
   return String(sd.status||'—');
 }
 function _stockValidateEnabled(){return STOCK_VALIDATE&&_adjErpEnabled()&&!_isPdaApp();}
@@ -11313,13 +11334,16 @@ function _svUnit(sku){const u=state.skuDirectMap?state.skuDirectMap.get(sku):nul
 function _stockValidateRows(){
   const st=_adjErpCurrent();
   const idx=st?_adjErpIndex(st):null;
+  const wh=currentBranch==='WH';
   const rows=[];const counts={mismatch:0,match:0};const skipped={noSku:0,noBasis:0};
   for(const[sku,sd] of state.scanData.entries()){
     if(!sd||sd.status!=='stock_adjustment')continue;
     const n=_adjErpItemNeed(sku,sd);
     if(!n.ev){if(n.reason==='noSku')skipped.noSku++;else skipped.noBasis++;continue;}   // ไม่ขึ้นตาราง แต่นับโชว์ท้ายตาราง (ห้ามหายเงียบ)
     const sys=_adjErpRound(n.ev.sys),cnt=_adjErpRound(n.ev.cnt),diff=_adjErpRound(n.ev.diff);
-    const src=_isDirectAdjItem(sd)?'confirm':Number.isFinite(Number(sd.recheckSystemQty))?'recheck':'live';   // ต้องตรงกับที่มาของ ev (_adjustDocDiff / stale fallback)
+    // ต้องตรงกับที่มาของ ev: สาขายา = _adjustDocDiff (confirm / recheck / live) · WH = _whStockAdjBaseQty (ยอดแช่ตอน Recheck Confirm = 'recheck' · ข้อมูลเก่าไม่มีค่าแช่ = 'live')
+    const src=wh?(_whHasFrozenSys(sd)?'recheck':'live')
+      :_isDirectAdjItem(sd)?'confirm':Number.isFinite(Number(sd.recheckSystemQty))?'recheck':'live';
     const raw=Number(sd.rawCountedQty!==undefined?sd.rawCountedQty:sd.countedQty)||0;
     const docs=idx?(idx.get(sku)||[]):[];
     let ords=0,irps=0;for(const x of docs){if(x.type==='ORDS')ords+=x.qty;else if(x.type==='IRPS')irps+=x.qty;}
@@ -11339,7 +11363,8 @@ function _stockValidateRows(){
       docs,ords,irps,net,state:state_,caughtUp,ov,ovMatch});
   }
   // แถวนอกแอป: SKU ที่มีใบ ORDS/IRPS ในรายงานที่แนบ แต่ไม่ใช่ Stock Adj ในแอป (Stock Adj ทุกตัว — ทั้งที่ขึ้นตารางและที่นับไว้ใน skipped — ไม่ซ้ำที่นี่)
-  let extra=0;
+  //   WH (11 ธ.ค. 2026 · ผู้ใช้เลือก O3): "นอกแอป" ที่คลัง = ปรับ LOT เท่านั้น → ขึ้นเป็นแถวเฉพาะใบสองทิศสุทธิ 0 · ที่ไม่ใช่ปรับ LOT ไม่ขึ้นแถว แต่นับไว้ใน hiddenExtra โชว์ท้ายตาราง (ห้ามหายเงียบ) — ยังดูได้ที่ 📦 → เอกสารปรับปรุง LOT สินค้า
+  let extra=0,hiddenExtra=0;
   if(STOCK_VALIDATE_ERP_EXTRAS&&idx){
     for(const[sku,docs] of idx.entries()){
       const sd=state.scanData.get(sku);
@@ -11347,15 +11372,21 @@ function _stockValidateRows(){
       let ords=0,irps=0;for(const x of docs){if(x.type==='ORDS')ords+=x.qty;else if(x.type==='IRPS')irps+=x.qty;}
       ords=_adjErpRound(ords);irps=_adjErpRound(irps);
       const net=_adjErpNet(docs);
+      const isLot=ords>0&&irps>0&&net===0;
+      if(wh&&!isLot){hiddenExtra++;continue;}
       rows.push({sku,name:state.skuMap.get(sku)?.productName||'',unit:_svUnit(sku),sys:_rawSystemQty(sku),cnt:null,diff:null,src:'live',raw:0,comp:0,sold:0,inbound:0,r16103:0,
-        docs,ords,irps,net,state:(ords>0&&irps>0&&net===0)?'lot':'outside',caughtUp:false,ov:null,ovMatch:false,extra:true,appSt:_svAppStatus(sd)});
+        docs,ords,irps,net,state:isLot?'lot':'outside',caughtUp:false,ov:null,ovMatch:false,extra:true,appSt:_svAppStatus(sd)});
       extra++;
     }
   }
   const rank={mismatch:0,match:1,outside:2,lot:3,na:4};
   rows.sort((a,b)=>rank[a.state]-rank[b.state]||(a.sku<b.sku?-1:a.sku>b.sku?1:0));
-  return {st,rows,counts,skipped,extra};
+  return {st,rows,counts,skipped,extra,hiddenExtra};
 }
+// ชื่อกลุ่ม "แถวนอกแอป" บนจอ — สาขายา = "นอกแอป" · WH = "ปรับ LOT" (ผู้ใช้สั่ง 11 ธ.ค. 2026: ที่คลังนอกแอปคือปรับ LOT เท่านั้น)
+//   key ภายใน ('outside' · data-sv-filter · SV_FILTER_LABEL) ไม่เปลี่ยน — เปลี่ยนเฉพาะข้อความที่ผู้ใช้เห็น
+function _svExtraName(){return currentBranch==='WH'?'ปรับ LOT':'นอกแอป';}
+function _svFilterLabel(k){return k==='outside'?_svExtraName():SV_FILTER_LABEL[k];}
 function _svViewRows(res){
   if(!res.st||_svFilter==='all')return res.rows;
   return res.rows.filter(r=>_svFilter==='outside'?!!r.extra:r.state===_svFilter);
@@ -11427,7 +11458,7 @@ function _renderStockValidateBadge(res){
   if(c.textContent!==text)c.textContent=text;
   c.style.background=res.st&&mm>0?'rgba(217,48,37,0.9)':'rgba(255,255,255,0.25)';
   const btn=c.closest('button');
-  if(btn)btn.title=res.st?`ไม่ตรง ${mm} · ตรง ${res.counts.match} · Stock Adj ทั้งหมด ${res.rows.length-(res.extra||0)} รายการ`+(res.extra?` · นอกแอป ${res.extra}`:''):'ยังไม่แนบ R02.102 — แนบที่ 📦 ปรับปรุงสินค้า → 🧾';
+  if(btn)btn.title=res.st?`ไม่ตรง ${mm} · ตรง ${res.counts.match} · Stock Adj ทั้งหมด ${res.rows.length-(res.extra||0)} รายการ`+(res.extra?` · ${_svExtraName()} ${res.extra}`:''):'ยังไม่แนบ R02.102 — แนบที่ 📦 ปรับปรุงสินค้า → 🧾';
 }
 function renderStockValidateTable(pre){
   const body=document.getElementById('svBody');if(!body)return;
@@ -11444,23 +11475,29 @@ function renderStockValidateTable(pre){
       const chip=(k,label,cnt)=>`<button type="button" class="sv-chip${_svFilter===k?' active':''}" data-sv-filter="${k}" onclick="setStockValidateFilter('${k}')">${label} <b>${cnt}</b></button>`;
       bar.innerHTML='<span style="font-size:0.72rem;font-weight:700;color:var(--text2);">ผลตรวจ</span>'
         +chip('all','ทั้งหมด',res.rows.length)+chip('mismatch','❌ ไม่ตรง',res.counts.mismatch)+chip('match','✅ ตรง',res.counts.match)
-        +(res.extra?chip('outside','⚠️ นอกแอป',res.extra):'');
+        +(res.extra?chip('outside',`${currentBranch==='WH'?'🔁':'⚠️'} ${_svExtraName()}`,res.extra):'');
       bar.style.display='flex';
     }
   }
   const thead=document.getElementById('svThead');
   if(thead)thead.innerHTML='<tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th style="text-align:center;">หน่วย</th><th style="text-align:center;">Stock ในระบบ<br>(R01.102)</th><th style="text-align:center;">Stock<br>นับจริง</th><th style="text-align:center;">Stock<br>ที่ควรปรับ</th><th style="text-align:center;">เอกสาร<br>ORDS</th><th style="text-align:center;">เอกสาร<br>IRPS</th><th style="text-align:center;">ผล Diff เอกสาร<br>(ORDS + IRPS)</th><th style="text-align:center;">ผลตรวจกับเอกสาร</th></tr>';
   const rows=_svViewRows(res);
-  const sk=[res.skipped.noSku?`ไม่มีข้อมูลสินค้า (R05) ${res.skipped.noSku}`:'',res.skipped.noBasis?`ข้อมูลไม่ครบ ${res.skipped.noBasis}`:''].filter(Boolean).join(' · ');
+  // hiddenExtra (เฉพาะ WH) = สินค้าที่มีใบ ORDS/IRPS ในรายงานแต่ไม่ใช่ Stock Adj และไม่ใช่ปรับ LOT — ไม่ขึ้นแถว (ผู้ใช้เลือก O3) แต่ต้องบอกจำนวน ห้ามหายเงียบ
+  const sk=[res.skipped.noSku?`ไม่มีข้อมูลสินค้า (R05) ${res.skipped.noSku}`:'',res.skipped.noBasis?`ข้อมูลไม่ครบ ${res.skipped.noBasis}`:'',
+    res.hiddenExtra?`ใบอื่นที่ไม่ใช่ปรับ LOT ${res.hiddenExtra}`:''].filter(Boolean).join(' · ');
   const rc=document.getElementById('svRowCount');
-  if(rc)rc.textContent=(st&&_svFilter!=='all'?`${rows.length} รายการ (จากทั้งหมด ${res.rows.length})`
-    :`${res.rows.length} รายการ`+(st?` · ไม่ตรง ${res.counts.mismatch} · ตรง ${res.counts.match}`+(res.extra?` · นอกแอป ${res.extra}`:''):''))+(sk?` · ไม่แสดง: ${sk}`:'');
+  if(rc){
+    rc.textContent=(st&&_svFilter!=='all'?`${rows.length} รายการ (จากทั้งหมด ${res.rows.length})`
+      :`${res.rows.length} รายการ`+(st?` · ไม่ตรง ${res.counts.mismatch} · ตรง ${res.counts.match}`+(res.extra?` · ${_svExtraName()} ${res.extra}`:''):''))+(sk?` · ไม่แสดง: ${sk}`:'');
+    if(res.hiddenExtra)rc.title='สินค้าที่มีใบ ORDS/IRPS ในรายงานแต่ไม่ใช่ Stock Adj และไม่ใช่การปรับ LOT (เช่น ตัดจ่าย/ปรับเพิ่มนอกการนับ) ไม่แสดงในตารางนี้ — ดูได้ที่ 📦 ปรับปรุงสินค้า → ปุ่ม เอกสารปรับปรุง LOT สินค้า';
+    else rc.removeAttribute('title');
+  }
   const pgn=_paginate(rows.length,STOCK_VALIDATE_PAGE_SIZE,_svPage);_svPage=pgn.page;
   const view=rows.slice(pgn.start,pgn.start+pgn.size);
   _renderPagerUi('svPager',pgn,view.length);
   if(!rows.length){body.innerHTML=`<tr><td colspan="11" style="text-align:center;padding:40px;color:var(--text3)">${res.rows.length?'ไม่มีรายการในตัวกรองนี้':'ไม่มีสินค้าที่ Stock Adjustment'}</td></tr>`;return;}
   body.innerHTML=view.map((r,i)=>{
-    const sysTitle=r.extra?'R01.102 ล่าสุด — สินค้านี้ไม่ได้เป็น Stock Adj ในแอป (ไม่มียอดตอนตัดสิน)':r.src==='live'?'ระบบไม่ได้แช่ยอดระบบตอนตัดสิน (เช่น 🚫 ไม่มีของ) — ใช้ R01 ล่าสุด':`R01.102 ${SV_SRC_UI[r.src]} (ไม่ขยับตาม R01 รายวัน)`;
+    const sysTitle=r.extra?'R01.102 ล่าสุด — สินค้านี้ไม่ได้เป็น Stock Adj ในแอป (ไม่มียอดตอนตัดสิน)':r.src==='live'?(currentBranch==='WH'?'ข้อมูลรุ่นเก่าไม่ได้แช่ยอดระบบตอน Recheck — ใช้ R01 ล่าสุด':'ระบบไม่ได้แช่ยอดระบบตอนตัดสิน (เช่น 🚫 ไม่มีของ) — ใช้ R01 ล่าสุด'):`R01.102 ${SV_SRC_UI[r.src]} (ไม่ขยับตาม R01 รายวัน)`;
     const cntTitle=r.src==='confirm'&&r.comp?`ยอดนับที่ชดเชยการเคลื่อนไหวระหว่างนับ (R16) ให้เทียบกับ R01 ตอน Confirm\nนับจริง ${r.raw}\nขายก่อนสแกน +${r.sold}\nR16.103 +${r.r16103}\nรับเข้าก่อนสแกน −${r.inbound}`:'';
     const cn=_svCntNote(r),on=_svOvNote(r),res7=_svResultNotes(r).map((t)=>`<span class="sv-sub">${_adjErpEsc(t)}</span>`).join('');
     const cntSub=cn?`<span class="sv-sub">${_adjErpEsc(cn)}</span>`:'';
@@ -11531,7 +11568,7 @@ function exportStockValidateExcel(){
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Stock Validate');
   XLSX.writeFile(wb,`stock_validate_${currentBranch||'all'}_${_fileDateDMY()}.xlsx`);
-  toast(`Export Stock Validate ${rows.length} รายการ (Excel) สำเร็จ${st&&_svFilter!=='all'?` · เฉพาะ${SV_FILTER_LABEL[_svFilter]}`:''}`,'success');
+  toast(`Export Stock Validate ${rows.length} รายการ (Excel) สำเร็จ${st&&_svFilter!=='all'?` · เฉพาะ${_svFilterLabel(_svFilter)}`:''}`,'success');
 }
 // ── ใบใน ERP นอกใบ 📦 (ADJ_ERP_LOT_AWARE) — ใบ ORDS/IRPS ของสินค้าที่ไม่อยู่ใน Y (แอปไม่ได้สั่งปรับ/ยังไม่สรุป) ตั้งแต่วันที่นับสินค้านั้น ──
 //   lotswap = "ปรับปรุง LOT สินค้า" ครบคู่ (ORDS ออกจาก LOT เดิม + IRPS เข้า LOT ใหม่ เท่ากัน · สุทธิ 0 · ยอดรวมไม่เปลี่ยน — คำของผู้ใช้ 11 ต.ค. 2026)
@@ -11791,9 +11828,10 @@ function _warnAdjErpDuplicate(rows,vr){
 //   = ตัวเลขชุดเดียวกับที่ใช้ตัดสินว่า "ไม่ตรง → Stock Adj" ⇒ บอทอัป R01 ทุกเช้าจึงไม่ทำให้ตัวเลขขยับ และไม่มีด่านความสด
 //   ใช้ทุกจุดที่แสดง Stock Adj ของ WH: ใบ ORDS/IRPS · แท็บ Stock Adj ใน Audit Verify · ประวัติการนับ + Export Excel
 //   ⛔ สาขายายังใช้กติกาเดิม (ค่าสด + ด่าน _isAdjustRowFresh) — ห้ามเหมารวม
+// มีค่า systemQty ที่แช่ไว้ตอน Recheck Confirm ไหม (WH) — _whStockAdjBaseQty กับ ✅ Stock Validate (ป้ายที่มายอดระบบ) ใช้เงื่อนไขเดียวกัน ⛔ ห้ามเขียนซ้ำที่อื่น
+function _whHasFrozenSys(sd){const v=sd?.systemQty;return v!=null&&v!==''&&Number.isFinite(Number(v));}
 function _whStockAdjBaseQty(sku,sd){
-  const v=sd?.systemQty;const n=Number(v);
-  if(v!=null&&v!==''&&Number.isFinite(n))return n;
+  if(_whHasFrozenSys(sd))return Number(sd.systemQty);
   // ข้อมูลรุ่นเก่าไม่มีค่านี้ (marker รีเช็คก่อน workflow v2 ไม่ได้เก็บ systemQty → Number(undefined) = NaN) → ถอยไปใช้ค่าสดเหมือนเดิม
   return Number(state.skuMap.get(sku)?.systemQty??0);
 }

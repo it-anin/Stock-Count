@@ -11,7 +11,7 @@
 //   6. ★ ผลตรวจ + สี/เครื่องหมาย · ข้อยกเว้น "R01 ล่าสุดรวมใบแล้ว" เฉพาะแถว R01 ล่าสุด · ค่าที่แก้ในใบ 📦
 //   7. ไม่มีรายงาน / ขาด IRPS / เห็นเฉพาะเครื่องนี้
 //   8. เรียง · ชิป · แบ่งหน้า 20 · Export Excel ครบทุกแถวของตัวกรอง
-//   9. สิทธิ์ (WH · ผู้ช่วย · PDA · สวิตช์ปิด · logout ปิดป็อปอัพ) · 10. รีเฟรชเองผ่าน hub คงหน้า · XSS · 11. คลิกในป็อปอัพไม่ดึงโฟกัสไปช่องสแกน
+//   9. สิทธิ์ (ผู้ช่วย · พนักงานคลัง · PDA · สวิตช์ปิด · WH ปิด ADJ_ERP_WH · logout ปิดป็อปอัพ — หัวหน้าคลัง WH เปิดแล้ว 11 ธ.ค. 2026: เทสอยู่ที่ wh-stock-validate.spec.js) · 10. รีเฟรชเองผ่าน hub คงหน้า · XSS · 11. คลิกในป็อปอัพไม่ดึงโฟกัสไปช่องสแกน
 //   12. ตารางไม่ล้นที่หน้าต่าง 960px (แบ่งครึ่งจอคู่ ProMaxx)
 //   13. ★ คอลัมน์หน่วย (16 ต.ค. 2026) ถัดจากชื่อสินค้า (ไม่นับเป็น Col) → ตาราง 11 คอลัมน์ · หน่วยเล็กสุดตามแอป (skuDirectMap) ตรงกับ 📦/📊 · ไม่มี = "—" (Excel เว้นว่าง) · กัน XSS
 // (ข้อมูลสังเคราะห์ทั้งหมด — ห้ามใช้ CSV จริง)
@@ -47,7 +47,7 @@ const MATCH = ['D-COMP', 'D-EARLY', 'D-IRPS', 'D-LOT', 'D-ORDS', 'D-XSS', 'NS-CA
 
 async function seed(page, { role = 'pharmacist', branch = 'SRC', files = [FILE_O, FILE_I], pages = 0, extras = false } = {}) {
   await page.evaluate(({ role, branch, EPOCH, SCAN, files, pages, extras, UNITS }) => {
-    STOCK_VALIDATE = true; STOCK_VALIDATE_PAGE_SIZE = 20; STOCK_VALIDATE_ERP_EXTRAS = extras;   // เทสเดิมตรึงพฤติกรรม "เฉพาะ Stock Adj" (= ทางถอย) · แถวนอกแอปมีเทสของตัวเองท้ายไฟล์ ADJUST_DOC_ERP_CHECK = true; PHARMACY_ADJ_ERP_CARD = true; ADJ_ERP_LOT_AWARE = true;
+    ADJ_ERP_WH = true; STOCK_VALIDATE = true; STOCK_VALIDATE_PAGE_SIZE = 20; STOCK_VALIDATE_ERP_EXTRAS = extras;   // เทสเดิมตรึงพฤติกรรม "เฉพาะ Stock Adj" (= ทางถอย) · แถวนอกแอปมีเทสของตัวเองท้ายไฟล์ ADJUST_DOC_ERP_CHECK = true; PHARMACY_ADJ_ERP_CARD = true; ADJ_ERP_LOT_AWARE = true;
     ADJUST_DOC_QTY_EDIT = true; PHARMACY_AUDIT_IN_ADJUST_DOC = true; ADJUST_DOC_SKIP_REOPENED = true; ADJUST_DOC_HISTORY = true;
     currentBranch = branch; currentRole = role; currentUser = 'Pharm'; _countResetAt = EPOCH;
     _db = null; _adjErp = null; _adjErpBusy = false; _adjErpFilter = 'all'; _adjHist = null; _svFilter = 'all'; _svPage = 1;
@@ -290,17 +290,22 @@ test('เรียงไม่ตรงก่อน · ชิปตัวกร�
   await closeApp(app);
 });
 
-test('สิทธิ์: เภสัชสาขายาเห็น · WH / ผู้ช่วย / PDA / สวิตช์ปิด ไม่เห็น · logout ระหว่างเปิด = ปิดป็อปอัพ', async ({ browser }) => {
+test('สิทธิ์: เภสัชสาขายาเห็น · ผู้ช่วย / พนักงานคลัง / PDA / สวิตช์ปิด / WH ปิด ADJ_ERP_WH ไม่เห็น · logout ระหว่างเปิด = ปิดป็อปอัพ', async ({ browser }) => {
   const app = await bootBare(browser);
   const vis = () => app.page.evaluate(() => { _applyStatAuditCardMode(); return [document.getElementById('stockValidatePanel').style.display, _stockValidateEnabled()]; });
   await seed(app.page);
   expect(await vis()).toEqual(['', true]);
   expect(await app.page.evaluate(() => [document.getElementById('stockValidateCount').textContent, document.getElementById('stockValidateCount').style.background]))
     .toEqual(['6', 'rgba(217, 48, 37, 0.9)']);
-  for (const opt of [{ role: 'assistant' }, { branch: 'WH', role: 'supervisor', files: [] }]) {   // ไฟล์ SYSBRANCHID 0 ถูกปฏิเสธที่ WH — ไม่แนบ
+  for (const opt of [{ role: 'assistant' }, { branch: 'WH', role: 'warehouse', files: [] }]) {   // ผู้ช่วยสาขายา · พนักงานคลัง — ไม่เห็น (ไฟล์ของสาขายาแนบที่ WH ไม่ได้ — ไม่แนบ)
     await seed(app.page, opt);
     expect([opt, await vis()]).toEqual([opt, ['none', false]]);
   }
+  // หัวหน้าคลัง WH — 11 ธ.ค. 2026 เปิดแล้ว (ADJ_ERP_WH) · ปิดสวิตช์ = เท่าก่อนเปิด (ทางถอย)
+  await seed(app.page, { branch: 'WH', role: 'supervisor', files: [] });
+  expect(await vis()).toEqual(['', true]);
+  await app.page.evaluate(() => { ADJ_ERP_WH = false; });
+  expect(await vis()).toEqual(['none', false]);
   await seed(app.page);
   await app.page.evaluate(() => { STOCK_VALIDATE = false; openStockValidatePopup(); });
   expect(await vis()).toEqual(['none', false]);
