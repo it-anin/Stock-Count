@@ -11938,7 +11938,7 @@ function renderAdjustDocTable(force){
     // จำนวน: เภสัช (สาขายา · Desktop) พิมพ์ทับได้ · คนอื่นเห็นค่าที่แก้พร้อมป้ายว่าไม่ใช่ค่าคำนวณ · 0 = แถวคงบนจอแต่ไม่ลงไฟล์ Export
     const zero=r.qty===0;
     const qtyNote=r.edited
-      ?`<div style="font-size:0.66rem;font-weight:400;color:var(--text3);margin-top:2px;white-space:nowrap;">${zero?'ไม่ส่งออก':''}${canEdit?`${zero?' · ':''}<a href="#" onclick="resetAdjDocQty('${r.sku}');return false;" style="color:var(--accent);text-decoration:none;">↺ คืนค่า</a>`:''}</div>`
+      ?`<div style="font-size:0.66rem;font-weight:400;color:var(--text3);margin-top:2px;white-space:nowrap;">${zero?'ไม่ปรับสต็อก':''}${canEdit?`${zero?' · ':''}<a href="#" onclick="resetAdjDocQty('${r.sku}');return false;" style="color:var(--accent);text-decoration:none;">↺ คืนค่าที่นับ</a>`:''}</div>`
       :'';
     const qtyCell=canEdit
       ?`<input class="adj-qty-input" type="number" min="0" step="any" value="${r.qty}" title="แก้จำนวนที่ออกใบ (0 = ไม่ส่งแถวนี้)" onchange="setAdjDocQty('${r.sku}',this.value)" onblur="if(_adjRenderDeferred)renderAdjustDocTable()" style="width:72px;text-align:center;font-weight:700;font-family:'Inter',sans-serif;font-size:0.82rem;color:${qtyColor};padding:3px 4px;border-radius:6px;border:1px solid ${r.edited?'var(--accent)':'var(--border)'};background:var(--surface2);${zero?'text-decoration:line-through;':''}">${qtyNote}`
