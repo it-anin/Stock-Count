@@ -442,8 +442,9 @@ test('★ แนบรายงานเคลื่อนไหวสินค�
 test('การ์ด 🧾 คำอธิบาย: "<รายงาน> อัปเดต วันที่ … เวลา …" (รูปเดียวกับการ์ด LOT/ราคา) · ชื่อรายงานตามที่แนบ · ชนิดที่ไม่มีข้อมูลบอกต่อท้าย · คำเตือน/หมายเหตุไม่หาย · ช่วง/ผู้แนบอยู่ใน tooltip', async ({ browser }) => {
   const app = await boot(browser);
   // HTML เริ่มต้น (ก่อน JS ทับ) ต้องไม่ค้างข้อความ R16 เดิม — ชื่อการ์ด · คำอธิบาย · tooltip ปุ่ม 📥 ในประวัติ
-  expect(await app.page.evaluate(() => document.querySelector('#adjErpCard .upload-file-name').textContent)).toBe('ตรวจสอบ รายงาน R02.102');
-  expect(await app.page.evaluate(() => document.getElementById('adjErpInfo').textContent)).toBe('แนบ R02.102 จาก ProMaxx เพื่อดูว่ารายการไหนทำเข้าระบบแล้ว');
+  // ข้อความ HTML เริ่มต้นของการ์ดถูกผู้ใช้แก้เองใน 7b29ccb (11 ธ.ค. 2026) — เดิม "ตรวจสอบ รายงาน R02.102" / "แนบ R02.102 จาก ProMaxx เพื่อดูว่ารายการไหนทำเข้าระบบแล้ว" · เทสนี้ตรึงแค่ว่า HTML ไม่ค้างข้อความ R16 เดิม
+  expect(await app.page.evaluate(() => document.querySelector('#adjErpCard .upload-file-name').textContent)).toBe('รายงาน R02.102 (ใช้ตรวจสอบ StockAdj)');
+  expect(await app.page.evaluate(() => document.getElementById('adjErpInfo').textContent)).toBe('อัปโหลดหลังจากอัปไฟล์ TEXT เข้า Promaxx แล้ว');
   expect(await app.page.evaluate(() => document.getElementById('adjHistImportBtn').title)).toBe('นำเข้าใบ ORDS/IRPS ที่ออกใน ProMaxx แล้ว (R02.102 เป็น .CSV) เป็นประวัติ — ไม่กระทบรายการบนใบ 📦');
   await seedScenario(app.page);
   // seed state ตรงๆ (เวลาเป็นเวลาท้องถิ่นไม่มี Z → ผลไม่ขึ้นกับ timezone ของเครื่องที่รันเทส)
