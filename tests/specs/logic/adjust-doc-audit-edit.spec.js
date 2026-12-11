@@ -219,6 +219,12 @@ test('แก้จำนวน: Export ใช้ค่าที่แก้ · 0
   await edit(app.page, 'SA-DIRECT', '0');
   ords = await rowsOf(app.page, 'ords');
   expect(ords.map((r) => [r.sku, r.qty, r.edited])).toEqual([['AU-SHORT', 2, true], ['SA-DIRECT', 0, true]]);
+  // ข้อความใต้ช่องจำนวนของแถว 0 = "ไม่ส่งออก · ↺ คืนค่า" (ไม่มีข้อความ "เดิม N" แล้ว)
+  const cap0 = await app.page.evaluate(() => {
+    const tr = [...document.querySelectorAll('#adjustDocBody tr')].find((t) => t.children[1] && t.children[1].textContent.trim() === 'SA-DIRECT');
+    return tr ? tr.children[4].textContent.replace(/\s+/g, ' ').trim() : null;
+  });
+  expect(cap0).toBe('ไม่ส่งออก · ↺ คืนค่า');
   const text0 = await exportText(app.page);
   expect(text0.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2))).toEqual([['AU-SHORT', '2']]);
   expect(await lastToast(app.page)).toMatch(/แก้จำนวน 1.*ข้าม 1 \(แก้เป็น 0\)/);
@@ -326,7 +332,7 @@ test('★ สิทธิ์แก้จำนวน: เฉพาะเภส�
   await closeApp(app);
 });
 
-test('กำลังพิมพ์ในช่องจำนวน → ตารางไม่ถูกวาดทับ (LOT/ราคาโหลดเสร็จกลางคัน) · ออกจากช่อง/บันทึกแล้ววาดใหม่ · แสดง "เดิม N" + จำนวนที่แก้', async ({ browser }) => {
+test('กำลังพิมพ์ในช่องจำนวน → ตารางไม่ถูกวาดทับ (LOT/ราคาโหลดเสร็จกลางคัน) · ออกจากช่อง/บันทึกแล้ววาดใหม่ · แสดงจำนวนที่แก้ + ปุ่มคืนค่า', async ({ browser }) => {
   const app = await bootBare(browser);
   await seed(app.page, { items: [{ sku: 'AU-SHORT', live: 9, sd: AUDIT({ effectiveQty: 12, systemQty: 15 }) }] });
   const st = await app.page.evaluate(() => {
@@ -346,15 +352,15 @@ test('กำลังพิมพ์ในช่องจำนวน → ตา
   });
   expect(st.kept).toEqual({ same: true, value: '7', deferred: true });
   expect(st.after).toEqual({ same: false, value: '3', deferred: false });
-  expect(st.committed).toEqual({ value: '2', note: 'เดิม 3 · ↺ คืนค่า', count: '1 รายการ · แก้จำนวน 1', deferred: false });
+  expect(st.committed).toEqual({ value: '2', note: '↺ คืนค่า', count: '1 รายการ · แก้จำนวน 1', deferred: false });
 
-  // คนอื่น (ไม่มีสิทธิ์แก้) เห็นค่าที่แก้ + ป้ายเดิม แต่ไม่มีปุ่มคืนค่า/ช่องพิมพ์
+  // คนอื่น (ไม่มีสิทธิ์แก้) เห็นค่าที่แก้เป็นตัวเลขเปล่า ไม่มีปุ่มคืนค่า/ช่องพิมพ์
   const ro = await app.page.evaluate(() => {
     currentRole = 'supervisor'; renderAdjustDocTable();
     const td = document.querySelector('#adjustDocBody tr').children[4];
     return { text: td.textContent.replace(/\s+/g, ' ').trim(), inputs: td.querySelectorAll('input').length, links: td.querySelectorAll('a').length };
   });
-  expect(ro).toEqual({ text: '2เดิม 3', inputs: 0, links: 0 });   // ตัวเลข + บรรทัดป้าย (div) — ไม่มีช่องพิมพ์/ปุ่มคืนค่า
+  expect(ro).toEqual({ text: '2', inputs: 0, links: 0 });   // ตัวเลขอย่างเดียว — ไม่มีช่องพิมพ์/ปุ่มคืนค่า/ป้ายเดิม
   await closeApp(app);
 });
 
