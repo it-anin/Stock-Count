@@ -219,12 +219,12 @@ test('แก้จำนวน: Export ใช้ค่าที่แก้ · 0
   await edit(app.page, 'SA-DIRECT', '0');
   ords = await rowsOf(app.page, 'ords');
   expect(ords.map((r) => [r.sku, r.qty, r.edited])).toEqual([['AU-SHORT', 2, true], ['SA-DIRECT', 0, true]]);
-  // ข้อความใต้ช่องจำนวนของแถว 0 = "ไม่ส่งออก · ↺ คืนค่า" (ไม่มีข้อความ "เดิม N" แล้ว)
+  // ข้อความใต้ช่องจำนวนของแถว 0 = "ไม่ปรับสต็อก · ↺ คืนค่า" (ไม่มีข้อความ "เดิม N" แล้ว)
   const cap0 = await app.page.evaluate(() => {
     const tr = [...document.querySelectorAll('#adjustDocBody tr')].find((t) => t.children[1] && t.children[1].textContent.trim() === 'SA-DIRECT');
     return tr ? tr.children[4].textContent.replace(/\s+/g, ' ').trim() : null;
   });
-  expect(cap0).toBe('ไม่ส่งออก · ↺ คืนค่า');
+  expect(cap0).toBe('ไม่ปรับสต็อก · ↺ คืนค่า');
   const text0 = await exportText(app.page);
   expect(text0.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2))).toEqual([['AU-SHORT', '2']]);
   expect(await lastToast(app.page)).toMatch(/แก้จำนวน 1.*ข้าม 1 \(แก้เป็น 0\)/);
