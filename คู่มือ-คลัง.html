@@ -504,6 +504,62 @@
             ระบบ<strong>ไม่มี</strong>ตัวจำว่าใบปรับปรุงไหนส่งเข้าระบบไปแล้ว — <strong>ห้ามส่งใบปรับปรุงเดิมซ้ำ</strong> เพราะจะทำให้ยอดถูกปรับสองรอบ
           </div>
         </div>
+
+        <h3 style="margin:26px 0 4px;font-size:1rem;">✅ Stock Validate — ตรวจว่าปรับเข้า ProMaxx ครบหรือยัง</h3>
+        <p style="margin:0 0 12px;font-size:0.88rem;opacity:0.75;">
+          ใช้<strong>หลังนำใบ ORDS / IRPS เข้า ProMaxx แล้ว</strong> — เทียบ "จำนวนที่ควรปรับ" ของแต่ละรายการกับเอกสารที่ ProMaxx ออกจริง · ทำบน<strong>คอมพิวเตอร์ของหัวหน้าคลัง</strong>เท่านั้น · ดูอย่างเดียว ไม่แก้ข้อมูลใดๆ
+        </p>
+        <ol class="steps">
+          <li class="step">
+            <div class="step-n purple">1</div>
+            <div class="step-c">
+              <strong>ส่งออกรายงาน "เคลื่อนไหวสินค้ารายเอกสาร" (R02.102) จาก ProMaxx</strong>
+              <p>เลือกคลัง <strong>Warehouse</strong> (คลังกลาง — ไม่ใช่ Front Store) · ช่วงวันที่ตั้งแต่<strong>วันเริ่มรอบนับ ถึงวันนี้</strong> · บันทึกเป็น <strong>.CSV</strong> · ไม่ต้องกรองประเภทเอกสาร (ใส่ใบอื่นปนมาได้ ระบบเลือกเฉพาะ ORDS / IRPS ให้เอง)</p>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-n purple">2</div>
+            <div class="step-c">
+              <strong>เปิด "📦 ปรับปรุงสินค้า" แล้วกดการ์ด "รายงาน R02.102" เพื่อแนบไฟล์</strong>
+              <p>แนบได้หลายไฟล์ · ไฟล์ใหม่ทับเฉพาะช่วงวันที่ของมัน ของเก่าไม่หาย · แนบแล้ว<strong>ทุกเครื่องของหัวหน้าคลังเห็นผลเดียวกัน</strong><br>
+              ถ้าแนบผิดไฟล์ (เช่นส่งออกหน้าร้านมา หรือเป็นของสาขาอื่น) ระบบจะแจ้งสาเหตุและไม่รับไฟล์ · ใบของหน้าร้านที่ปนมาในไฟล์คลังจะถูกข้ามเอง (การ์ดบอกจำนวนที่ข้าม)</p>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-n purple">3</div>
+            <div class="step-c">
+              <strong>กดปุ่ม "✅ Stock Validate" ที่แถบซ้ายใต้ปุ่ม 📦</strong>
+              <p>ตัวเลขบนปุ่ม = จำนวนรายการ <strong>"ไม่ตรง"</strong> (— = ยังไม่ได้แนบรายงาน) · ตารางแสดงรายการ <strong>🔴 Stock Adj</strong> ทุกตัว (ทีละ 20 รายการ) เรียงรายการที่ไม่ตรงก่อน</p>
+            </div>
+          </li>
+        </ol>
+        <p style="font-weight:700;margin:12px 0 8px;color:var(--gray);">📖 อ่านตารางอย่างไร</p>
+        <table class="t" style="margin-bottom:12px">
+          <thead><tr><th>คอลัมน์</th><th>ความหมาย</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Stock ในระบบ</strong></td><td>ยอดในระบบ ณ <strong>วันที่หัวหน้าคลังยืนยันรีเช็ค</strong> — ไม่ขยับตาม R01 ที่อัปใหม่ทุกเช้า (ชี้เมาส์ดูที่มา)</td></tr>
+            <tr><td><strong>Stock นับจริง</strong></td><td>ยอดรีเช็คที่หัวหน้าคลังยืนยัน</td></tr>
+            <tr><td><strong>Stock ที่ควรปรับ</strong></td><td>นับจริง − ในระบบ · <span style="color:#d93025;font-weight:700;">ลบ</span> = ต้องออกใบ ORDS (ลดสินค้า) · <span style="color:#1a9e5c;font-weight:700;">บวก</span> = ต้องออกใบ IRPS (เพิ่มสินค้า)</td></tr>
+            <tr><td><strong>เอกสาร ORDS / IRPS</strong></td><td>จำนวนที่ ProMaxx มีเอกสารจริง (ORDS แสดงเป็นลบ) · ใต้ตัวเลขบอกจำนวนเอกสาร · ชี้เมาส์ดูเลขที่เอกสาร วันที่ และจำนวน</td></tr>
+            <tr><td><strong>ผล Diff เอกสาร</strong></td><td>ORDS + IRPS รวมกัน</td></tr>
+            <tr><td><strong>ผลตรวจ</strong></td><td><strong style="color:#1a9e5c;">ตรง</strong> = ผล Diff เท่ากับที่ควรปรับพอดี · <strong style="color:#d93025;">ไม่ตรง</strong> = ยังไม่ปรับ / ปรับไม่ครบ / ปรับเกิน (บรรทัดเล็กบอก "ต่าง ±N")</td></tr>
+          </tbody>
+        </table>
+        <div class="note" style="margin-bottom:10px">
+          <span class="ci">🔁</span>
+          <div>
+            <strong>ชิป "🔁 ปรับ LOT"</strong> — สินค้าที่ ProMaxx มีทั้งใบ ORDS และ IRPS <strong>ยอดเท่ากัน</strong> (ย้ายของระหว่าง LOT ยอดรวมไม่เปลี่ยน) และ<strong>ไม่ได้เป็น Stock Adj ของแอป</strong> · ดูอย่างเดียว ไม่ต้องทำอะไร<br>
+            ถ้าสินค้าเดียวกันเป็น Stock Adj และมีการปรับ LOT ในช่วงเดียวกัน ระบบนับให้อัตโนมัติ — เทียบจากยอดรวมสุทธิของ ORDS + IRPS<br>
+            ใบ ORDS / IRPS แบบอื่นที่แอปไม่ได้สั่ง <strong>ไม่แสดงเป็นแถวในตารางนี้</strong> — ท้ายตารางบอกจำนวน "ใบอื่นที่ไม่ใช่ปรับ LOT" และดูรายละเอียดได้ที่ปุ่ม <strong>"เอกสารปรับปรุง LOT สินค้า"</strong> ในหน้า 📦
+          </div>
+        </div>
+        <div class="warn" style="margin-top:4px">
+          <span class="ci">⚠️</span>
+          <div>
+            รายงาน R02.102 <strong>ไม่บอกว่าใบไหนถูกยกเลิก</strong> — ใบที่ยกเลิกแล้วใน ProMaxx อาจยังถูกนับว่า "เข้าแล้ว" · ถ้าผลตรวจดูผิดปกติ ให้เปิดเอกสารใน ProMaxx ตรวจอีกครั้ง<br>
+            ระบบนี้ <strong>ไม่ใช่ตัวกันส่งซ้ำ</strong> — แค่ช่วยให้เห็นว่าอะไรเข้าแล้ว/ยังไม่เข้า
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -541,6 +597,7 @@
           <tr><td><strong>✕ Clear</strong></td><td>ทุกคน</td><td>ทั้งคู่</td><td>ล้างหน้าจอรายการ (ข้อมูลไม่หาย)</td></tr>
           <tr><td><strong>✕ (หน้าแถว)</strong></td><td>ทุกคน</td><td>ทั้งคู่</td><td>ลบรายการ / เริ่มนับใหม่จาก 0</td></tr>
           <tr><td><strong>⬇️ Export Excel</strong></td><td>หัวหน้า</td><td><span class="device-label dl-desk">Desktop</span></td><td>ดาวน์โหลดรายงานสรุปผลการนับ</td></tr>
+          <tr><td><strong>✅ Stock Validate</strong></td><td>หัวหน้า</td><td><span class="device-label dl-desk">Desktop</span></td><td>ตรวจว่าใบ ORDS / IRPS ที่นำเข้า ProMaxx ตรงกับจำนวนที่ควรปรับ (ต้องแนบรายงาน R02.102 ก่อน)</td></tr>
         </tbody>
       </table>
 

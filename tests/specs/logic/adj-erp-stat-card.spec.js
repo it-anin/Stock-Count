@@ -1,6 +1,6 @@
 // สาขายา: การ์ดสถิติใบที่ 4 "รอรีเช็ค" → "Stock Adj เข้าระบบ" X / Y (9 ต.ค. 2026 · ผู้ใช้สั่ง · สวิตช์ PHARMACY_ADJ_ERP_CARD)
 //   X = เข้า ProMaxx แล้ว (ตรวจจาก R02.102/R16 ที่แนบที่ 📦 → 🧾 ตรวจสอบ รายงาน R02.102) · Y = ที่ต้องปรับทั้งหมดของรอบนี้ (รวมที่เข้าแล้ว)
-//   ทุก role ในสาขายา (ผู้ช่วย PDA/คอม + เภสัช) · WH ไม่แตะ
+//   ทุก role ในสาขายา (ผู้ช่วย PDA/คอม + เภสัช) · การ์ดสถิติของ WH ไม่แตะ (11 ธ.ค. 2026: WH หัวหน้าคลังฟัง doc เดียวกันเพื่อ ✅ Stock Validate เท่านั้น — การ์ดยังเป็น "Recheck" เดิม)
 //
 // เทสนี้ตรึง — ★ = ข้อที่พังแล้วเลขบนการ์ดหลอกหน้างาน
 //   1. ★ กติกาตัวเลขทุกกลุ่ม: Stock Adj ตรง · รอรีเช็ค (เลขตอน Confirm) · 🚫 ไม่มีของ (ยอดสด) · Stock Adj เก่าที่ต้องรีเช็คใหม่ (เลขตอนรีเช็ค)
@@ -266,7 +266,7 @@ test('รีเฟรชเอง: applyAuditTerminology ไม่ทับป�
   await closeApp(app);
 });
 
-test('listener {branch}_adjerp: เครื่องอื่นแนบ → การ์ดขยับเอง · รอบอื่น = ว่าง · ไม่ทับ "เฉพาะเครื่องนี้" · สาขาเปลี่ยน = ทิ้ง · ผลอ่านเก่าถูกทิ้ง · WH ไม่ฟัง', async ({ browser }) => {
+test('listener {branch}_adjerp: เครื่องอื่นแนบ → การ์ดขยับเอง · รอบอื่น = ว่าง · ไม่ทับ "เฉพาะเครื่องนี้" · สาขาเปลี่ยน = ทิ้ง · ผลอ่านเก่าถูกทิ้ง · WH: พนักงานคลังไม่ฟัง · หัวหน้าคลังฟัง (ADJ_ERP_WH) · ปิดสวิตช์ = ไม่ฟัง', async ({ browser }) => {
   const app = await bootBare(browser);
   await seed(app.page, { role: 'assistant' });
   await app.page.evaluate(({ O, I, EPOCH }) => {
@@ -323,12 +323,16 @@ test('listener {branch}_adjerp: เครื่องอื่นแนบ → �
   }, { P, EPOCH });
   expect(r2).toEqual(['IRPS', 'ORDS']);
 
-  // stop → ไม่ฟังแล้ว · WH ไม่สมัคร
+  // stop → ไม่ฟังแล้ว · WH: พนักงานคลังไม่สมัคร · หัวหน้าคลังสมัคร (11 ธ.ค. 2026 · ADJ_ERP_WH — ป้ายบนปุ่ม ✅ Stock Validate ขยับเอง) · ปิดสวิตช์ = ไม่สมัคร (เท่าก่อนเปิด)
   expect(await app.page.evaluate(() => {
     stopAdjErpListener(); const live = window.__subs.filter((s) => s.on).length;
-    currentBranch = 'WH'; currentRole = 'supervisor'; startAdjErpListener(); const wh = window.__subs.filter((s) => s.on).length;
-    return [live, wh];
-  })).toEqual([0, 0]);
+    currentBranch = 'WH';
+    currentRole = 'warehouse'; startAdjErpListener(); const staff = window.__subs.filter((s) => s.on).length;
+    currentRole = 'supervisor'; ADJ_ERP_WH = false; startAdjErpListener(); const off = window.__subs.filter((s) => s.on).length;
+    ADJ_ERP_WH = true; startAdjErpListener(); const sup = window.__subs.filter((s) => s.on).map((x) => x.p);
+    stopAdjErpListener();
+    return [live, staff, off, sup];
+  })).toEqual([0, 0, 0, ['stock_sessions/WH_adjerp']]);
   await closeApp(app);
 });
 
