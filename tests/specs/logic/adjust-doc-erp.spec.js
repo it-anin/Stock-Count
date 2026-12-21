@@ -82,6 +82,7 @@ async function boot(browser) {
 async function seedScenario(page, { branch = 'SRC', role = 'pharmacist' } = {}) {
   await page.evaluate(({ branch, role, EPOCH, tpl }) => {
     ADJUST_DOC_ERP_CHECK = true; ADJUST_DOC_PAGE_SIZE = 20; ADJUST_DOC_QTY_EDIT = true; ADJUST_DOC_EXPORT_TEXT_BY_PAGE = true;
+    ADJ_ERP_REQUIRE_EXPORT_DOC = false;   // ด่านเอกสารที่ส่งออกมีสเปกของตัวเอง (adj-erp-export-guard) — สเปกนี้ตรึงตัวอ่าน/สถานะ/Export ไม่ใช่ด่าน (ส่วนใหญ่ _db=null) · =false ข้อความการ์ดเท่าเดิมทุกตัวอักษร
     currentBranch = branch; currentRole = role; currentUser = 'Pharm'; _countResetAt = EPOCH;
     _db = null; _adjErp = null; _adjErpFilter = 'all'; _adjErpBusy = false;
     _branchScanPaused = false; _adjDocFilter = 'ords'; _adjDocPage = 1; _adjLoading = false;

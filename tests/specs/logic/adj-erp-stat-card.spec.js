@@ -43,6 +43,7 @@ async function seed(page, { branch = 'SRC', role = 'assistant' } = {}) {
   await page.evaluate(({ branch, role, EPOCH, SCAN }) => {
     PHARMACY_ADJ_ERP_CARD = true; ADJUST_DOC_ERP_CHECK = true; ADJUST_DOC_QTY_EDIT = true; PHARMACY_AUDIT_IN_ADJUST_DOC = true;
     ADJUST_DOC_SKIP_REOPENED = true; ADJUST_DOC_HISTORY = true; PROGRESS_BY_SCAN = true;
+    ADJ_ERP_REQUIRE_EXPORT_DOC = false;   // ด่านเอกสารที่ส่งออกมีสเปกของตัวเอง (adj-erp-export-guard) — สเปกนี้ตรึงการ์ดสถิติ ไม่ใช่ด่าน (ไม่มี cloud ใน seed นี้)
     currentBranch = branch; currentRole = role; currentUser = 'T'; _countResetAt = EPOCH;
     _db = null; _adjErp = null; _adjErpBusy = false; _adjErpFilter = 'all'; _adjHist = null;
     _branchScanPaused = false; _adjDocFilter = 'ords'; _adjDocPage = 1; _adjLoading = false;

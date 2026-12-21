@@ -65,7 +65,7 @@ $env:FIRESTORE_EMULATOR_HOST='127.0.0.1:8791'; npm run e2e:attach   # แล้�
 | `lib/r16-bot-harness.js` | รัน `main()` **จริง**ของบอท `auto-r16` กับ Firestore จำลองในหน่วยความจำ (จดทุกการเรียก get/patch/delete) — ใช้ทั้งเทส flow ของบอทและเทสตัวอ่านฝั่งแอป |
 | `lib/fake_ssmaxx.py` | หน้าต่าง `ssmaxx.exe` **ปลอม** (state machine + ฉีดความล้มเหลวทุกแบบ + นาฬิกาปลอม) ให้ตัวขับของ `promaxx-helper/` — ชื่อ class/ป้ายเมนู/พิกัดในนั้นเป็นของสมมติเพื่อเทสเท่านั้น **ไม่ใช่ข้อมูลของ ProMaxx จริง** (ของจริงยังไม่เคยตรวจ — ดู CLAUDE.md §🖥️) |
 | `lib/serve_fake.py` · `lib/promaxx-helper-harness.js` | เปิดเซิร์ฟเวอร์ HTTP **จริง**ของตัวช่วย + หน้าต่างปลอมบนพอร์ตสุ่ม · `runPy`/`cli`/`startServer`/`request` · `PROMAXX_HELPER_DIR=<โฟลเดอร์>` ชี้ไปสำเนาที่ใส่บั๊กจงใจ (mutation testing) |
-| `lib/seed.js` / `lib/emulator.js` | seed master docs / items · `clearAll`, `waitForDoc` |
+| `lib/seed.js` / `lib/emulator.js` | seed master docs / items / ประวัติปรับปรุง `{branch}_adjhist` (`seedExportedDoc` = เอกสารที่ส่งออก 1 ใบ — ปลดล็อกด่านการ์ดรายงาน R02.102 ให้เทส e2e ที่ต้องแนบไฟล์) · `clearAll`, `waitForDoc` |
 | `specs/logic/**` | เทสสูตรและ merge — ไม่ใช้ emulator |
 | `specs/e2e/**` | เทสเต็ม flow ผ่าน emulator |
 
