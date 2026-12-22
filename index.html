@@ -11074,13 +11074,19 @@ function _refreshAdjErpCard(){
   const ok=!!st&&!_adjErpBusy;
   // 🔒 ด่านเอกสารที่ส่งออก: guard=false (สวิตช์ปิด/ผู้ใช้ไม่เข้าข่าย) = ข้อความ/สไตล์เดิมทุกตัวอักษร · locked ตามข้อมูลในเครื่องเท่านั้น (การตัดสินจริงอ่านสดตอนกด)
   const guard=_adjErpGuardOn();
-  const locked=guard&&!_adjErpBusy&&!_adjErpGuardChecking&&_adjErpGuardLocal()==='locked';
+  const idle=guard&&!_adjErpBusy&&!_adjErpGuardChecking;   // กำลังอ่านไฟล์/ตรวจสด = ใช้ข้อความของสถานะนั้น ไม่ใช่ของ ล็อก/ผ่าน
+  const gl=idle?_adjErpGuardLocal():'off';
+  const locked=gl==='locked';
+  // ✅ ด่านผ่าน (ผู้ใช้เลือก 22 ธ.ค. 2026 — เดิมผ่านเงียบ หน้าตาเหมือนก่อนมีด่านจนแยกไม่ออกว่าด่านทำงานอยู่): บอกจำนวนเอกสารที่ส่งออกของรอบนี้
+  //   ตามข้อมูลในเครื่อง ใช้แสดงเท่านั้น (การตัดสินจริงอ่านสดตอนกด) · นับเฉพาะที่ Export Text (ไม่นับที่ 📥 นำเข้า) · 'unknown' (ยังไม่เคยอ่านประวัติ) = ข้อความกลางเดิม ไม่อ้างว่าผ่าน
+  const nExp=gl==='open'?_adjExportedDocCount(_adjHistEntries()):0;
   let text,badgeText;
   if(_adjErpBusy){text='กำลังอ่านไฟล์และบันทึกผล…';badgeText='กำลังตรวจ';}
   else if(guard&&_adjErpGuardChecking){text='กำลังตรวจประวัติเอกสารที่ส่งออก…';badgeText='กำลังตรวจ';}
   else if(!st){
     text=!guard?'แนบ R02.102 จาก ProMaxx ช่วงวันเริ่มรอบนับ–วันนี้ เพื่อดูว่ารายการไหนทำเข้าระบบแล้ว'
-      :locked?'🔒 ต้อง Export Text และระบุเลขที่เอกสารก่อน จึงแนบรายงานได้':'อัปโหลดหลังจากอัปไฟล์ TEXT เข้า Promaxx แล้ว';
+      :locked?'🔒 ต้อง Export Text และระบุเลขที่เอกสารก่อน จึงแนบรายงานได้'
+      :nExp?`✅ มีเอกสารที่ส่งออกแล้ว ${nExp} ใบ — แนบรายงานได้`:'อัปโหลดหลังจากอัปไฟล์ TEXT เข้า Promaxx แล้ว';
     badgeText=locked?'รอ Export Text':'ยังไม่ได้ตรวจ';
   }
   else{
@@ -11090,11 +11096,11 @@ function _refreshAdjErpCard(){
     const miss=ADJ_ERP_TYPES.filter(t=>!st.cover[t]).map(t=>`${t}: ยังไม่มีข้อมูล`);
     text=`${rpt} ${_adjFmtUpdated(st.updatedAt)||'อัปเดตแล้ว'}`+(miss.length?' · '+miss.join(' · '):'')
       +(st.localOnly?' · ⚠️ เห็นเฉพาะเครื่องนี้ (บันทึกขึ้น Cloud ไม่สำเร็จ)':'')+(st.note?` · ${st.note}`:'')
-      +(locked?' · 🔒 แนบใหม่ได้หลัง Export Text':'');
+      +(locked?' · 🔒 แนบใหม่ได้หลัง Export Text':nExp?` · ✅ ส่งออกแล้ว ${nExp} ใบ`:'');
     badgeText=st.localOnly?'เฉพาะเครื่องนี้':'ตรวจแล้ว';
   }
   const sub=document.getElementById('adjErpInfo');if(sub)sub.textContent=text;
-  card.title=[locked?'ต้องมีเอกสารที่ส่งออก (Export Text + เลขที่เอกสาร) อย่างน้อย 1 ใบในรอบนี้':'',
+  card.title=[locked?'ต้องมีเอกสารที่ส่งออก (Export Text + เลขที่เอกสาร) อย่างน้อย 1 ใบในรอบนี้':nExp?`มีเอกสารที่ส่งออกในรอบนี้ ${nExp} ใบ — แนบรายงานได้`:'',
     st&&st.branchName?`ไฟล์ของ: ${st.branchName}`:'',
     st?ADJ_ERP_TYPES.map(t=>st.cover[t]?`${t} ถึง ${_adjErpFmtAt(st.cover[t].toAt)}`:`${t}: ยังไม่มีข้อมูล`).join(' · '):'',
     st&&st.updatedBy?`แนบล่าสุดโดย ${st.updatedBy}`:'',
