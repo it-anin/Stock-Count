@@ -54,6 +54,11 @@ const LOCKED_NO_DATA = '🔒 ต้อง Export Text และระบุเ�
 const LOCK_TIP = 'ต้องมีเอกสารที่ส่งออก (Export Text + เลขที่เอกสาร) อย่างน้อย 1 ใบในรอบนี้';
 const LOCK_SUFFIX = ' · 🔒 แนบใหม่ได้หลัง Export Text';
 const NOTE_SUFFIX = ' · หลังดาวน์โหลดแล้วจึงแนบรายงาน R02.102 ที่การ์ด 🧾 ได้';
+// ✅ ด่านผ่าน (22 ธ.ค. 2026 · ผู้ใช้เลือก "เพิ่มข้อความบนการ์ด") — เดิมผ่านเงียบ หน้าตาเหมือนก่อนมีด่านจนแยกไม่ออกว่าด่านทำงานอยู่ · n = เอกสารที่ส่งออก (ไม่นับที่ 📥 นำเข้า)
+const OPEN_OK = (n) => `✅ มีเอกสารที่ส่งออกแล้ว ${n} ใบ — แนบรายงานได้`;      // ปลดล็อก + ยังไม่แนบ
+const OPEN_TIP = (n) => `มีเอกสารที่ส่งออกในรอบนี้ ${n} ใบ — แนบรายงานได้`;      // tooltip บรรทัดแรก
+const OPEN_SUFFIX = (n) => ` · ✅ ส่งออกแล้ว ${n} ใบ`;                            // ต่อท้ายข้อความของข้อมูลที่แนบแล้ว
+const BASE_TIP = 'กดเพื่อแนบ R02.102 (หรือ R16.104 / R16.103) · เลือกได้หลายไฟล์ · ไฟล์ใหม่ทับเฉพาะช่วงวันที่ของมัน';
 
 // เอกสารที่ส่งออก (Export Text) / ที่นำเข้า (📥 นำเข้า Report · src:'erp') — รูปเดียวกับที่ _adjHistToDoc เก็บ
 const EXPORTED = { no: 'ORDSBY006260900001', dir: 'ords', at: '2026-09-21T03:00:00.000Z', by: 'Pharm', rows: [['A01', 2, 2, null, '', '']] };
@@ -350,7 +355,7 @@ test('★ กดการ์ด: ตรวจสดก่อนเปิดห�
   await closeApp(app);
 });
 
-test('★ การ์ด 3 สถานะ: ปลดล็อก · ล็อก+ยังไม่แนบ · ล็อก+มีข้อมูลเดิม · ยังไม่รู้ประวัติไม่กะพริบเป็นล็อก · รอบ/สาขาเปลี่ยนล็อกเอง · ที่นำเข้าไม่ปลดล็อก', async ({ browser }) => {
+test('★ การ์ด: ปลดล็อก(✅) · ล็อก+ยังไม่แนบ · ล็อก+มีข้อมูลเดิม · ยังไม่รู้ประวัติไม่กะพริบเป็นล็อก · รอบ/สาขาเปลี่ยนล็อกเอง · ที่นำเข้าไม่ปลดล็อก', async ({ browser }) => {
   const app = await boot(browser);
   const attach = (page) => page.evaluate(({ EPOCH }) => {
     _adjErp = { docs: {}, cover: { ORDS: { fromDay: '2026-09-18', toAt: '2026-09-26 18:30', rpt: 'R02.102', at: '', by: '', file: 'x.csv' }, IRPS: { fromDay: '2026-09-18', toAt: '2026-09-23 10:00', rpt: 'R02.102', at: '', by: '', file: 'x.csv' } },
@@ -368,9 +373,9 @@ test('★ การ์ด 3 สถานะ: ปลดล็อก · ล็อ�
   expect(await card(app.page)).toEqual({ shown: true, text: LOCKED_NO_DATA, badge: 'รอ Export Text',
     title: `${LOCK_TIP}\nกดเพื่อแนบ R02.102 (หรือ R16.104 / R16.103) · เลือกได้หลายไฟล์ · ไฟล์ใหม่ทับเฉพาะช่วงวันที่ของมัน`, locked: true, done: false });
 
-  // มีที่ส่งออก → ปลดล็อก
+  // มีที่ส่งออก → ปลดล็อก + บอกชัดว่าด่านผ่าน (เดิมหน้าตาเหมือนก่อนมีด่านเป๊ะ)
   await seed(app.page, { mem: [EXPORTED], memLoaded: true });
-  expect(await card(app.page)).toMatchObject({ text: OPEN_NO_DATA, badge: 'ยังไม่ได้ตรวจ', locked: false });
+  expect(await card(app.page)).toEqual({ shown: true, text: OPEN_OK(1), badge: 'ยังไม่ได้ตรวจ', title: `${OPEN_TIP(1)}\n${BASE_TIP}`, locked: false, done: false });
 
   // มีแต่ที่นำเข้า → ยังล็อก (📥 ไม่ปลดล็อก)
   await seed(app.page, { mem: [IMPORTED], memLoaded: true });
@@ -384,12 +389,13 @@ test('★ การ์ด 3 สถานะ: ปลดล็อก · ล็อ�
   expect(c).toMatchObject({ badge: 'ตรวจแล้ว', locked: true, done: true });
   expect(c.title.split('\n')[0]).toBe(LOCK_TIP);
   expect(c.title).toContain('ไฟล์ของ: สาขาทดสอบ');
-  // ปลดล็อกแล้วข้อมูลเดิมกลับเป็นข้อความเดิมเป๊ะ (ไม่มีคำต่อท้าย)
+  // ปลดล็อกแล้วข้อมูลเดิม = ข้อความเดิม + คำต่อท้ายว่าด่านผ่าน (ไม่มี 🔒) · tooltip บรรทัดแรกบอกจำนวน ตามด้วยข้อมูลไฟล์เดิม
   await app.page.evaluate((E) => { _adjHistApply('SRC', _countResetAt, [E], 'X', ''); _refreshAdjErpCard(); }, EXPORTED);
   const c2 = await card(app.page);
-  expect(c2.text).toMatch(/^R02\.102 อัปเดต วันที่ 07\/10\/2026 เวลา 15:37$/);
+  expect(c2.text).toBe(`R02.102 อัปเดต วันที่ 07/10/2026 เวลา 15:37${OPEN_SUFFIX(1)}`);
   expect(c2).toMatchObject({ badge: 'ตรวจแล้ว', locked: false, done: true });
-  expect(c2.title.split('\n')[0]).toBe('ไฟล์ของ: สาขาทดสอบ');
+  expect(c2.title.split('\n')[0]).toBe(OPEN_TIP(1));
+  expect(c2.title).toContain('ไฟล์ของ: สาขาทดสอบ');
 
   // รอบนับเปลี่ยน (เริ่มนับใหม่) → ประวัติรอบเก่าไม่นับ → ล็อกเอง
   await seed(app.page, { mem: [EXPORTED], memLoaded: true });
@@ -402,7 +408,7 @@ test('★ การ์ด 3 สถานะ: ปลดล็อก · ล็อ�
   expect((await card(app.page)).locked).toBe(true);
   await app.page.evaluate(() => { currentBranch = 'KKL'; });
   await paint(app.page);
-  expect(await card(app.page)).toMatchObject({ text: OPEN_NO_DATA, locked: false });
+  expect(await card(app.page)).toMatchObject({ text: OPEN_NO_DATA, locked: false });   // ยังไม่รู้ ≠ ผ่าน: ไม่อ้าง ✅ ทั้งที่ยังไม่ได้อ่านประวัติของสาขานี้
   // ระหว่างตรวจสด (อยู่หลังการกดการ์ด) → "กำลังตรวจ" ไม่ล็อก
   await seed(app.page, { mem: [], memLoaded: true });
   await app.page.evaluate(() => { _adjErpGuardChecking = true; _refreshAdjErpCard(); });
@@ -410,6 +416,83 @@ test('★ การ์ด 3 สถานะ: ปลดล็อก · ล็อ�
   // กำลังอ่านไฟล์/บันทึก (busy) = ข้อความเดิมของการ์ด ไม่ใช่ของด่าน
   await app.page.evaluate(() => { _adjErpGuardChecking = false; _adjErpBusy = true; _refreshAdjErpCard(); });
   expect(await card(app.page)).toMatchObject({ text: 'กำลังอ่านไฟล์และบันทึกผล…', badge: 'กำลังตรวจ', locked: false });
+  await closeApp(app);
+});
+
+test('✅ ด่านผ่านบอกบนการ์ด: นับเฉพาะเอกสารที่ส่งออก · เพิ่ม/ลดตามประวัติ · ต่อท้ายข้อมูลที่แนบ · อ่านสดแล้ววาดใหม่ · ★ ห้ามขึ้นเมื่อยังไม่รู้/ล็อก/กำลังตรวจ/ด่านปิด', async ({ browser }) => {
+  const app = await boot(browser);
+  const EXPORTED2 = { ...EXPORTED, no: 'IRPSBY006260900002', dir: 'irps' };
+  const EXPORTED3 = { ...EXPORTED, no: 'ORDSBY006260900003' };
+  // ข้อความ ✅ หรือวลีใน tooltip ของสถานะผ่าน (tooltip ไม่มีอีโมจิ จึงต้องดักวลีด้วย) — LOCK_TIP ขึ้นต้น "ต้องมีเอกสารที่ส่งออก (" จึงไม่ชน
+  const leaks = async () => { const c = await card(app.page); return /✅|มีเอกสารที่ส่งออก(ในรอบนี้|แล้ว)/.test(`${c.text}\n${c.title}`); };
+  const attach = () => app.page.evaluate(({ EPOCH }) => {
+    _adjErp = { docs: {}, cover: { ORDS: { fromDay: '2026-09-18', toAt: '2026-09-26 18:30', rpt: 'R02.102', at: '', by: '', file: 'x.csv' }, IRPS: { fromDay: '2026-09-18', toAt: '2026-09-23 10:00', rpt: 'R02.102', at: '', by: '', file: 'x.csv' } },
+      branchName: 'สาขาทดสอบ', note: '', branch: 'SRC', epoch: EPOCH, updatedBy: 'Pharm', updatedAt: '2026-10-07T15:37:00', localOnly: false };
+    _refreshAdjErpCard();
+  }, { EPOCH });
+
+  // นับเฉพาะที่ Export Text — ที่ 📥 นำเข้า (src:'erp') ไม่นับ · tooltip บรรทัดแรกบอกจำนวนเดียวกัน
+  await seed(app.page, { mem: [EXPORTED, IMPORTED, EXPORTED2], memLoaded: true });
+  expect(await card(app.page)).toMatchObject({ text: OPEN_OK(2), locked: false });
+  expect((await card(app.page)).title.split('\n')[0]).toBe(OPEN_TIP(2));
+  // เพิ่ม/ลดตามประวัติ (จุดเดียวกับที่ Export/↩ ใช้: _adjHistApply + _adjHistRefreshUi)
+  await app.page.evaluate((E) => { _adjHistApply('SRC', _countResetAt, [..._adjHistEntries(), E], 'X', ''); _adjHistRefreshUi(true); }, EXPORTED3);
+  expect((await card(app.page)).text).toBe(OPEN_OK(3));
+  await app.page.evaluate(() => { _adjHistApply('SRC', _countResetAt, _adjHistEntries().filter((e) => e.src === 'erp'), 'X', ''); _adjHistRefreshUi(true); });   // ↩ จนเหลือแต่ที่นำเข้า
+  expect(await card(app.page)).toMatchObject({ text: LOCKED_NO_DATA, locked: true });
+  expect(await leaks()).toBe(false);
+
+  // ต่อท้ายข้อมูลที่แนบแล้ว (ปลดล็อก) · ล็อก = 🔒 ไม่ใช่ ✅
+  await seed(app.page, { mem: [EXPORTED], memLoaded: true });
+  await attach();
+  expect((await card(app.page)).text).toBe(`R02.102 อัปเดต วันที่ 07/10/2026 เวลา 15:37${OPEN_SUFFIX(1)}`);
+  await seed(app.page, { mem: [], memLoaded: true });
+  await attach();
+  expect(await leaks()).toBe(false);
+
+  // WH หัวหน้าคลัง (ด่านเปิดเช่นกัน) → บอกด้วย
+  await seed(app.page, { branch: 'WH', role: 'supervisor', mem: [EXPORTED], memLoaded: true });
+  expect(await card(app.page)).toMatchObject({ text: OPEN_OK(1), locked: false });
+
+  // ★ ต้องไม่ขึ้น ✅: (1) ยังไม่รู้ประวัติของสาขานี้ — ข้อความกลางเดิม ไม่อ้างว่าผ่าน
+  await seed(app.page, {});
+  expect((await card(app.page)).text).toBe(OPEN_NO_DATA);
+  expect(await leaks()).toBe(false);
+  // (1b) มีประวัติของสาขา/รอบนี้ในเครื่องแต่ยังไม่ถูกตั้งว่า "อ่านแล้ว" (_adjHistLoadedFor ว่าง) = unknown ตามนิยาม → ไม่ขึ้น
+  await seed(app.page, { mem: [EXPORTED] });
+  expect(await app.page.evaluate(() => _adjErpGuardLocal())).toBe('unknown');
+  expect((await card(app.page)).text).toBe(OPEN_NO_DATA);
+  expect(await leaks()).toBe(false);
+  // (2) ประวัติที่อ่านไว้เป็นของสาขาอื่น/รอบอื่น = ไม่ใช่ประวัติของที่นี่
+  await seed(app.page, { mem: [EXPORTED], memLoaded: true });
+  await app.page.evaluate(() => { currentBranch = 'KKL'; _refreshAdjErpCard(); });
+  expect(await leaks()).toBe(false);
+  await seed(app.page, { mem: [EXPORTED], memLoaded: true });
+  await app.page.evaluate(() => { _countResetAt = '2026-10-05T01:00:00.000Z'; _refreshAdjErpCard(); });
+  expect(await leaks()).toBe(false);
+  // (3) กำลังตรวจสด / กำลังอ่านไฟล์ = ข้อความของสถานะนั้น
+  await seed(app.page, { mem: [EXPORTED], memLoaded: true });
+  await app.page.evaluate(() => { _adjErpGuardChecking = true; _refreshAdjErpCard(); });
+  expect(await card(app.page)).toMatchObject({ text: 'กำลังตรวจประวัติเอกสารที่ส่งออก…' });
+  expect(await leaks()).toBe(false);
+  await app.page.evaluate(() => { _adjErpGuardChecking = false; _adjErpBusy = true; _refreshAdjErpCard(); });
+  expect(await card(app.page)).toMatchObject({ text: 'กำลังอ่านไฟล์และบันทึกผล…' });
+  expect(await leaks()).toBe(false);
+  // (4) ด่านปิด (สวิตช์ปิด / ประวัติปรับปรุงปิด) = ข้อความ+tooltip เดิมก่อนมีด่านเป๊ะ แม้ประวัติมีเอกสารที่ส่งออก
+  for (const opt of [{ switchOn: false }, { historyOn: false }]) {
+    await seed(app.page, { mem: [EXPORTED], memLoaded: true, ...opt });
+    expect(await card(app.page)).toEqual({ shown: true, text: OLD_NO_DATA, badge: 'ยังไม่ได้ตรวจ', title: BASE_TIP, locked: false, done: false });
+    await attach();
+    expect((await card(app.page)).text).toBe('R02.102 อัปเดต วันที่ 07/10/2026 เวลา 15:37');   // ไม่มีคำต่อท้ายใดๆ
+  }
+
+  // อ่านสดตอนกดการ์ดแล้ววาดการ์ดใหม่เอง: ค่าในเครื่องยังไม่รู้ แต่ Cloud มีที่ส่งออก 2 ใบ → ผ่าน → การ์ดบอก ✅ 2 โดยไม่ต้องเปิดป็อปอัพใหม่
+  await activation(app.page, true);
+  await seed(app.page, { hist: [EXPORTED, EXPORTED2, IMPORTED] });
+  expect((await card(app.page)).text).toBe(OPEN_NO_DATA);
+  await app.page.evaluate(() => openAdjErpFilePicker());
+  expect(await app.page.evaluate(() => window.__pickerClicks)).toBe(1);
+  expect(await card(app.page)).toMatchObject({ text: OPEN_OK(2), locked: false });
   await closeApp(app);
 });
 
@@ -422,7 +505,7 @@ test('ประวัติเปลี่ยน → การ์ดล็อก
   expect(await card(app.page)).toMatchObject({ text: LOCKED_NO_DATA, locked: true });
   expect(await app.page.evaluate(() => _adjHistLoadedFor)).toBe('SRC');
   await app.page.evaluate((E) => { window.__put('SRC', [E], _countResetAt); return _loadAdjHistFromCloud(); }, EXPORTED);
-  expect(await card(app.page)).toMatchObject({ text: OPEN_NO_DATA, locked: false });
+  expect(await card(app.page)).toMatchObject({ text: OPEN_OK(1), locked: false });
   // ↩ คืนรายการจนว่าง (ผ่านจุดเดียวกับที่ Export/↩/📥 ใช้: _adjHistApply + _adjHistRefreshUi)
   await app.page.evaluate(() => { _adjHistApply('SRC', _countResetAt, [], 'X', ''); _adjHistRefreshUi(true); });
   expect((await card(app.page)).locked).toBe(true);

@@ -35,6 +35,8 @@ const T = {
   fileLocked: 'warn|ไม่มีเอกสารที่ส่งออกในรอบนี้แล้ว (อาจถูก ↩ คืนรายการ) — ไม่ได้แนบไฟล์',
 };
 const LOCKED_TEXT = '🔒 ต้อง Export Text และระบุเลขที่เอกสารก่อน จึงแนบรายงานได้';
+// ✅ ด่านผ่าน (22 ธ.ค. 2026): การ์ดบอกจำนวนเอกสารที่ส่งออก (ไม่นับที่ 📥 นำเข้า) — เดิมผ่านเงียบจนแยกไม่ออกว่าด่านทำงานอยู่
+const OPEN_TEXT = (n) => `✅ มีเอกสารที่ส่งออกแล้ว ${n} ใบ — แนบรายงานได้`;
 
 const prep = async (m) => {
   // เปิดป็อปอัพ = ดึง LOT/ราคาจาก Supabase จริง (นอก 127.0.0.1 → isolation tripwire) — ไม่ใช่สิ่งที่เทสนี้ตรวจ จึงปิดไว้
@@ -109,6 +111,7 @@ test.describe('ด่านเอกสารที่ส่งออกก่�
     expect((await card(A.page)).locked).toBe(true);
     const [chooser] = await Promise.all([A.page.waitForEvent('filechooser', { timeout: 15000 }), A.page.click('#adjErpCard')]);
     expect(await toasts(A.page)).toEqual([T.fileLocked]);                       // ไม่มี toast ใหม่ระหว่างกดผ่าน
+    expect(await card(A.page)).toEqual({ shown: true, text: OPEN_TEXT(1), badge: 'ยังไม่ได้ตรวจ', locked: false });   // ผลอ่านสดวาดการ์ดใหม่เอง: ปลดล็อก + บอกว่านับเฉพาะที่ส่งออก (ที่นำเข้าไม่นับ)
     await chooser.setFiles({ name: 'R16.104.CSV', mimeType: 'text/csv', buffer: Buffer.from(R16_1) });
     await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjerp', (d) => d && d.countResetAt === A.epoch);
     expect(await erpDoc()).toEqual({ epoch: A.epoch, docs: ['ORDSBY901'] });
@@ -142,6 +145,7 @@ test.describe('ด่านเอกสารที่ส่งออกก่�
     await clearToasts(A.page);
     const [chooser2] = await Promise.all([A.page.waitForEvent('filechooser', { timeout: 15000 }), A.page.click('#adjErpCard')]);
     expect(chooser2).toBeTruthy();
+    expect(await card(A.page)).toMatchObject({ text: OPEN_TEXT(1), locked: false });   // รอบใหม่: ผลที่แนบของรอบเก่าไม่ใช้ → ข้อความกรณียังไม่แนบ
     expect(await toasts(A.page)).toEqual([]);
 
     await closeApp(B);
