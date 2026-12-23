@@ -6,7 +6,7 @@
 const { test, expect, closeApp, requireEmulator } = require('../../lib/hooks');
 const { bootFreshCount, bootJoinCount, PROJECT_ID } = require('../../lib/scenario');
 const { waitForDoc, getDoc } = require('../../lib/emulator');
-const { seedItems } = require('../../lib/seed');
+const { seedItems, seedExportedDoc } = require('../../lib/seed');
 
 const HDR = ['SYSWAREHOUSEID', 'TRANDATE', 'TRANNO', 'REFERENCENO1', 'SYSVOUCHERID', 'SYSSALEID', 'TOTAL', 'TOTALVAT', 'GRANDTOTAL', 'FCANCEL',
   'TAXRATE', 'SYSPERSONID', 'SYSBRANCHID', 'FPROCESS', 'SCANCODE', 'ITEMNAME', 'SYSUNITID', 'BASEQUANTITY', 'QUANTITY', 'SYSITEMID', 'PRICE',
@@ -40,6 +40,7 @@ test.describe('ใบใน ERP นอกใบ 📦 — รับทราบ�
 
   test('A รับทราบ → B เห็น · รับทราบคนละตัวพร้อมกันไม่หาย · รอบนับใหม่ไม่ใช้ของเก่า', async ({ browser }) => {
     const A = await bootFreshCount(browser, { role: 'pharmacist', user: 'PharmA', mode: 'desktop' });
+    await seedExportedDoc(PROJECT_ID, 'SRC', A.epoch);   // ด่านเอกสารที่ส่งออก: ต้องมีเอกสารที่ส่งออก ≥ 1 ใบในรอบนี้ ก่อนแนบ R02.102 — ด่านเปิดอยู่จริงตลอดสเปกนี้
     const PASS = { status: 'pass', auditStatus: 'approved', initialStatus: 'pass', auditor: '', scannedBy: 'PDA-A' };
     await seedItems(PROJECT_ID, 'SRC', A.epoch, [{ sku: 'S-NORM', ...PASS, countedQty: 10 }, { sku: 'S-F05', ...PASS, countedQty: 5 }]);
     const B = await bootJoinCount(browser, { role: 'pharmacist', user: 'PharmB', mode: 'desktop', expectEpoch: A.epoch });

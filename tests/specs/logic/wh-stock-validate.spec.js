@@ -54,6 +54,7 @@ async function seed(page, { role = 'supervisor', branch = 'WH', files = [FILE], 
   await page.evaluate(({ role, branch, EPOCH, SCAN, RECHECK_AT, files, extras, switchOn }) => {
     ADJ_ERP_WH = switchOn; ADJUST_DOC_ERP_CHECK = true; STOCK_VALIDATE = true; STOCK_VALIDATE_PAGE_SIZE = 20; STOCK_VALIDATE_ERP_EXTRAS = extras;
     ADJ_ERP_LOT_AWARE = true; ADJ_ERP_OUTSIDE_ACK = true; ADJUST_DOC_HISTORY = true;
+    ADJ_ERP_REQUIRE_EXPORT_DOC = false;   // ด่านเอกสารที่ส่งออกมีสเปกของตัวเอง (adj-erp-export-guard) — สเปกนี้ตรึงเรื่อง Stock Validate ของ WH (ไม่มี cloud ใน seed นี้)
     currentBranch = branch; currentRole = role; currentUser = 'Sup'; _countResetAt = EPOCH;
     _db = null; _adjErp = null; _adjErpBusy = false; _adjErpFilter = 'all'; _adjHist = null; _svFilter = 'all'; _svPage = 1;
     _adjErpAck = null; _adjErpAckBusy = false; _adjErpAckEdit = '';

@@ -1377,7 +1377,7 @@
     <div id="adjDocNoSummary" style="font-size:0.85rem;color:var(--text2);margin-bottom:12px;line-height:1.5;"></div>
     <input id="adjDocNoInput" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="เลขที่เอกสาร เช่น ORDS…" oninput="onAdjDocNoInput()" onkeydown="onAdjDocNoKey(event)" style="width:100%;padding:11px 12px;border:2px solid var(--border);border-radius:10px;font-size:1rem;text-align:center;font-weight:700;font-family:'Inter',sans-serif;text-transform:uppercase;outline:none;background:var(--surface);color:var(--text);">
     <div id="adjDocNoErr" style="min-height:1.3em;font-size:0.75rem;font-weight:600;margin:6px 0 4px;line-height:1.4;"></div>
-    <div style="font-size:0.72rem;color:var(--text3);margin-bottom:14px;line-height:1.5;">ต้องกรอกก่อนจึงดาวน์โหลดได้ · หลังดาวน์โหลด รายการชุดนี้จะย้ายไป 🗂️ ประวัติปรับปรุงและหายจากตาราง</div>
+    <div id="adjDocNoNote" style="font-size:0.72rem;color:var(--text3);margin-bottom:14px;line-height:1.5;">ต้องกรอกก่อนจึงดาวน์โหลดได้ · หลังดาวน์โหลด รายการชุดนี้จะย้ายไป 🗂️ ประวัติปรับปรุงและหายจากตาราง</div>
     <div style="display:flex;gap:10px;">
       <button onclick="closeAdjDocNoModal()" style="flex:1;padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-size:0.9rem;font-weight:600;cursor:pointer;font-family:inherit;">ยกเลิก</button>
       <button id="adjDocNoOk" onclick="confirmAdjDocNo()" style="flex:1;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#9b5de5,#6a3cb5);color:#fff;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;">⬇️ ดาวน์โหลด</button>
@@ -10415,6 +10415,7 @@ let PROMAXX_HELPER_TIMEOUT_MS=180000;      // เปิดโปรแกรม+
 let _adjPromaxxBusy=false;                   // กำลังสั่งตัวช่วย — กันกดซ้ำ
 const ADJ_HIST_MAX_KB=800;
 let _adjHist=null;           // doc ดิบของ {branch}_adjhist: {branch,countResetAt,entries:[{no,dir,at,by,rows:[[sku,qty,base,price,lot,exp]]}],updatedBy,updatedAt} · กรองรอบด้วย _adjHistCurrent ตอนใช้
+let _adjHistLoadedFor=null;  // สาขาที่ _adjHist ถูกอ่าน/ตั้งค่าแล้ว (null = ยังไม่รู้) — การ์ด R02.102 ใช้แยก "ประวัติว่างจริง" ออกจาก "ยังไม่ได้อ่าน" (ไม่งั้นการ์ดกะพริบเป็นล็อกตอนเปิด 📦)
 let _adjHistReadToken=0;     // ผลอ่าน cloud ที่ถูกแซง (บันทึกใหม่/เปิดซ้ำ/logout) ถูกทิ้ง
 let _adjHistBusy=false;      // กำลังบันทึก (Export/คืนรายการ) — กันกดซ้ำ
 let _adjHistIdxFor=null,_adjHistIdx=null; // ดัชนีคีย์ที่ส่งออกแล้ว (สร้างใหม่เมื่อ _adjHist เปลี่ยนตัว)
@@ -10684,6 +10685,7 @@ const ADJ_ERP_WH_WAREHOUSE='0';
 const ADJ_ERP_MAX_KB=800;
 let _adjErp=null;          // {branch, epoch, docs:{เลขที่ใบ:{no,type,day,at,items:{sku:qty}}}, cover:{ORDS?,IRPS?}, branchName, note, updatedBy, updatedAt, localOnly}
 let _adjErpFilter='all';   // 'all' | 'none' (ยังไม่เข้า) | 'done' (เข้าแล้ว) | 'issue' (ไม่ตรง: บางส่วน/เกิน/ทิศตรงข้าม)
+let _adjErpGuardChecking=false;   // 🔒 กำลังตรวจประวัติสดหลังกดการ์ด (กันกดซ้ำ · การ์ดโชว์ "กำลังตรวจ")
 let _adjErpBusy=false;     // กำลังอ่าน/บันทึกไฟล์ ERP — กันแนบซ้อน
 let _adjErpReadToken=0;    // ผลอ่าน cloud ที่ถูกแซง (แนบไฟล์ใหม่/เปิดซ้ำ) ถูกทิ้ง
 const ADJ_ERP_STATE_UI={
@@ -10704,6 +10706,17 @@ const ADJ_ERP_FILTER_LABEL={none:'⬜ ยังไม่เข้า ProMaxx',do
 let ADJ_ERP_WH=true;
 function _adjErpWhOn(){return ADJ_ERP_WH&&ADJUST_DOC_ERP_CHECK&&currentBranch==='WH'&&currentRole==='supervisor';}
 function _adjErpEnabled(){return ADJUST_DOC_ERP_CHECK&&((_isPharmacyBranch()&&(currentRole==='pharmacist'||currentRole==='supervisor'))||_adjErpWhOn());}
+// ── 🔒 ด่านเอกสารที่ส่งออกก่อนแนบรายงาน R02.102 (21 ธ.ค. 2026 · ผู้ใช้สั่ง "ห้ามอัปโหลดไฟล์ถ้ายังไม่ได้ระบุเลขที่เอกสารที่ Export Text · ตรวจกับ Firestore") ──
+// ผ่านเมื่อประวัติปรับปรุงของรอบนี้ ({branch}_adjhist — อ่านสดจาก Firestore ตอนกดการ์ด + ตรวจซ้ำหลังเลือกไฟล์) มี "เอกสารที่ส่งออก" อย่างน้อย 1 ใบ
+//   เอกสารที่ส่งออก = รายการที่กด Export Text + ระบุเลขที่เอกสารสำเร็จ (ไม่มี src) · ที่ 📥 นำเข้า Report (src:'erp') ไม่ปลดล็อก (ไม่งั้นนำเข้าไฟล์เดียวกันที่ 🗂️ แล้วข้าม Guard ได้)
+//   ไม่เช็คเนื้อไฟล์ (ไม่เทียบเลขที่ใบใน R02.102 กับประวัติ — ใบนอกแอป/ปรับ LOT ต้องแนบได้) · ไม่ดูทิศ ORDS/IRPS ไม่ดูวันที่ส่งออก (รอบนี้มี 1 ใบก็พอ)
+//   อ่านประวัติไม่ได้/เสียรูปแบบ = ไม่ผ่าน (ปฏิเสธ + บอกเหตุผล) · ไม่มีทางลัดให้ผู้ใช้ (Admin Mode ก็ไม่ข้าม) · ผลที่แนบไว้แล้วใช้ต่อได้ (บล็อกเฉพาะการแนบครั้งใหม่)
+//   ปิดเอง (การ์ดเท่าเดิมทุกตัวอักษร) เมื่อ ADJUST_DOC_HISTORY ปิด/ผู้ใช้ไม่เข้าข่าย — ไม่มีทางระบุเลขที่เอกสารเลย การ์ดจะล็อกถาวร (_adjErpGuardOn)
+// ADJ_ERP_REQUIRE_EXPORT_DOC=false = การ์ด/ข้อความ/การแนบเท่าก่อนมีด่านทุกจุด (ทางถอย — เทสสลับได้) · ข้อความใต้ชื่อการ์ดตอนยังไม่แนบของด่านนี้ = ข้อความที่ผู้ใช้แก้ใน HTML 11 ธ.ค. (7b29ccb) ซึ่งเดิม JS ทับจนไม่เคยเห็น
+let ADJ_ERP_REQUIRE_EXPORT_DOC=true;
+let ADJ_ERP_GUARD_TIMEOUT_MS=8000;   // อ่านประวัติสด: เกินนี้ = ถือว่าอ่านไม่ได้ (สั้นกว่า 20 วิของการเขียน — ผู้ใช้รอหน้าจออยู่ · let เพื่อให้เทสลดเวลาได้)
+function _adjErpGuardOn(){return ADJ_ERP_REQUIRE_EXPORT_DOC&&_adjErpEnabled()&&_adjHistEnabled();}
+function _adjExportedDocCount(entries){let n=0;for(const e of entries||[])if(e&&e.src!=='erp')n++;return n;}
 // ── การ์ดสถิติใบที่ 4 ของสาขายา: "Stock Adj เข้าระบบ" X / Y (9 ต.ค. 2026 · ผู้ใช้สั่ง — แทนการ์ด "รอรีเช็ค") ──
 // X = รายการที่ ERP (R02.102/R16 ที่แนบที่การ์ด 🧾) มีใบทิศเดียวกันจำนวนรวมเท่ากันพอดี · Y = รายการที่ต้องปรับทั้งหมดของรอบนี้ (รวมที่เข้าแล้ว) — ดู _adjErpCardStats
 // ทุก role ในสาขายา (ผู้ช่วย PDA/คอม + เภสัช) → ผู้ช่วยอ่านผล ERP ได้ (อ่านอย่างเดียว · การ์ด 🧾/อัปไฟล์ยังล็อกเภสัช/หัวหน้า) + ฟัง {branch}_adjerp แบบ realtime (startAdjErpListener)
@@ -11059,20 +11072,36 @@ function _refreshAdjErpCard(){
   if(!on)return;
   const st=_adjErpCurrent();
   const ok=!!st&&!_adjErpBusy;
+  // 🔒 ด่านเอกสารที่ส่งออก: guard=false (สวิตช์ปิด/ผู้ใช้ไม่เข้าข่าย) = ข้อความ/สไตล์เดิมทุกตัวอักษร · locked ตามข้อมูลในเครื่องเท่านั้น (การตัดสินจริงอ่านสดตอนกด)
+  const guard=_adjErpGuardOn();
+  const idle=guard&&!_adjErpBusy&&!_adjErpGuardChecking;   // กำลังอ่านไฟล์/ตรวจสด = ใช้ข้อความของสถานะนั้น ไม่ใช่ของ ล็อก/ผ่าน
+  const gl=idle?_adjErpGuardLocal():'off';
+  const locked=gl==='locked';
+  // ✅ ด่านผ่าน (ผู้ใช้เลือก 22 ธ.ค. 2026 — เดิมผ่านเงียบ หน้าตาเหมือนก่อนมีด่านจนแยกไม่ออกว่าด่านทำงานอยู่): บอกจำนวนเอกสารที่ส่งออกของรอบนี้
+  //   ตามข้อมูลในเครื่อง ใช้แสดงเท่านั้น (การตัดสินจริงอ่านสดตอนกด) · นับเฉพาะที่ Export Text (ไม่นับที่ 📥 นำเข้า) · 'unknown' (ยังไม่เคยอ่านประวัติ) = ข้อความกลางเดิม ไม่อ้างว่าผ่าน
+  const nExp=gl==='open'?_adjExportedDocCount(_adjHistEntries()):0;
   let text,badgeText;
   if(_adjErpBusy){text='กำลังอ่านไฟล์และบันทึกผล…';badgeText='กำลังตรวจ';}
-  else if(!st){text='แนบ R02.102 จาก ProMaxx ช่วงวันเริ่มรอบนับ–วันนี้ เพื่อดูว่ารายการไหนทำเข้าระบบแล้ว';badgeText='ยังไม่ได้ตรวจ';}
+  else if(guard&&_adjErpGuardChecking){text='กำลังตรวจประวัติเอกสารที่ส่งออก…';badgeText='กำลังตรวจ';}
+  else if(!st){
+    text=!guard?'แนบ R02.102 จาก ProMaxx ช่วงวันเริ่มรอบนับ–วันนี้ เพื่อดูว่ารายการไหนทำเข้าระบบแล้ว'
+      :locked?'🔒 ต้อง Export Text และระบุเลขที่เอกสารก่อน จึงแนบรายงานได้'
+      :nExp?`✅ มีเอกสารที่ส่งออกแล้ว ${nExp} ใบ — แนบรายงานได้`:'อัปโหลดหลังจากอัปไฟล์ TEXT เข้า Promaxx แล้ว';
+    badgeText=locked?'รอ Export Text':'ยังไม่ได้ตรวจ';
+  }
   else{
     // "R02.102 อัปเดต วันที่ 07/10/2026 เวลา 15:37" (7 ต.ค. 2026 · ผู้ใช้สั่ง — รูปเวลาเดียวกับการ์ด LOT/ราคา ผ่าน _adjFmtUpdated)
     // ชื่อรายงานตามที่แนบจริง (cover[t].rpt · ไม่มี = เอกสารเก่าบน cloud → R16 ตามชนิด) · ชนิดที่ไม่มีข้อมูลบอกต่อท้าย (ไม่หายเงียบ) · ช่วงของไฟล์/ผู้แนบย้ายไป tooltip
     const rpt=_adjErpRptName(st);
     const miss=ADJ_ERP_TYPES.filter(t=>!st.cover[t]).map(t=>`${t}: ยังไม่มีข้อมูล`);
     text=`${rpt} ${_adjFmtUpdated(st.updatedAt)||'อัปเดตแล้ว'}`+(miss.length?' · '+miss.join(' · '):'')
-      +(st.localOnly?' · ⚠️ เห็นเฉพาะเครื่องนี้ (บันทึกขึ้น Cloud ไม่สำเร็จ)':'')+(st.note?` · ${st.note}`:'');
+      +(st.localOnly?' · ⚠️ เห็นเฉพาะเครื่องนี้ (บันทึกขึ้น Cloud ไม่สำเร็จ)':'')+(st.note?` · ${st.note}`:'')
+      +(locked?' · 🔒 แนบใหม่ได้หลัง Export Text':nExp?` · ✅ ส่งออกแล้ว ${nExp} ใบ`:'');
     badgeText=st.localOnly?'เฉพาะเครื่องนี้':'ตรวจแล้ว';
   }
   const sub=document.getElementById('adjErpInfo');if(sub)sub.textContent=text;
-  card.title=[st&&st.branchName?`ไฟล์ของ: ${st.branchName}`:'',
+  card.title=[locked?'ต้องมีเอกสารที่ส่งออก (Export Text + เลขที่เอกสาร) อย่างน้อย 1 ใบในรอบนี้':nExp?`มีเอกสารที่ส่งออกในรอบนี้ ${nExp} ใบ — แนบรายงานได้`:'',
+    st&&st.branchName?`ไฟล์ของ: ${st.branchName}`:'',
     st?ADJ_ERP_TYPES.map(t=>st.cover[t]?`${t} ถึง ${_adjErpFmtAt(st.cover[t].toAt)}`:`${t}: ยังไม่มีข้อมูล`).join(' · '):'',
     st&&st.updatedBy?`แนบล่าสุดโดย ${st.updatedBy}`:'',
     'กดเพื่อแนบ R02.102 (หรือ R16.104 / R16.103) · เลือกได้หลายไฟล์ · ไฟล์ใหม่ทับเฉพาะช่วงวันที่ของมัน'].filter(Boolean).join('\n');
@@ -11084,11 +11113,63 @@ function _refreshAdjErpCard(){
     const s=badge.querySelector('span');if(s)s.textContent=badgeText;
   }
   card.classList.toggle('adj-card-done',ok&&!st.localOnly);
+  card.classList.toggle('adj-card-locked',locked);   // 🔒 สไตล์เดียวกับการ์ด LOT/ราคาที่ล็อก (ไม่มี cursor/hover) — กดแล้วยังตรวจสดและปลดล็อกได้เมื่อเครื่องอื่นเพิ่ง Export
+}
+// ── 🔒 ด่านเอกสารที่ส่งออก (คำอธิบายเต็มที่ ADJ_ERP_REQUIRE_EXPORT_DOC) ──
+// สถานะตามข้อมูลในเครื่อง (ไม่แตะ Cloud) สำหรับวาดการ์ด: 'off' · 'unknown' (ยังไม่เคยอ่านประวัติของสาขานี้ — ไม่ล็อก กันกะพริบ) · 'open' · 'locked'
+// ⚠️ ใช้วาดการ์ดเท่านั้น — การตัดสินจริงต้องผ่าน _adjErpGuardCheck (อ่านสดจาก Firestore ทุกครั้ง)
+function _adjErpGuardLocal(){
+  if(!_adjErpGuardOn())return 'off';
+  if(_adjHistLoadedFor!==currentBranch)return 'unknown';
+  return _adjExportedDocCount(_adjHistEntries())>0?'open':'locked';
+}
+// อ่านประวัติสดจาก Firestore (server — ไม่ใช้ค่าในเครื่อง · เครื่องอื่นอาจเพิ่ง Export/↩) → {ok:true,count} | {ok:false,error}
+//   ok:false = ไม่มี Cloud · หมดเวลา · อ่านล้ม · ข้อมูลประวัติเสียรูปแบบ (ไม่ถือว่า "ว่าง") · error==='stale' = สาขา/รอบเปลี่ยนระหว่างอ่าน (ผู้เรียกทิ้งเงียบ)
+//   ผลที่อ่านได้อัปเดต _adjHist ด้วย (การ์ด/ป้ายปุ่ม 📦 ตามทัน) — token เดียวกับ _loadAdjHistFromCloud: ผลอ่านเก่าที่ค้างอยู่ถูกทิ้ง
+async function _adjGuardFreshRead(){
+  const branch=currentBranch,epoch=_countResetAt||'';
+  if(!_db||!branch)return {ok:false,error:'ไม่ได้เชื่อมต่อ Cloud'};
+  const token=++_adjHistReadToken;
+  let st=null;
+  try{
+    const snap=await _adjErpWithTimeout(_adjHistRef(branch).get({source:'server'}),ADJ_ERP_GUARD_TIMEOUT_MS);
+    if(snap.exists){
+      st=_adjHistFromDoc(snap.data());
+      if(!st)return {ok:false,error:'ข้อมูลประวัติอ่านไม่ได้'};
+    }
+  }catch(e){console.warn('[adjerp guard read]',e&&e.message||e);return {ok:false,error:_shortErr(e)};}
+  if(currentBranch!==branch||(_countResetAt||'')!==epoch||!_adjHistEnabled())return {ok:false,error:'stale'};
+  if(token===_adjHistReadToken){_adjHist=st?{...st,branch}:null;_adjHistLoadedFor=branch;_adjHistRefreshUi();}
+  const entries=st&&(st.countResetAt||'')===epoch?st.entries:[];
+  return {ok:true,count:_adjExportedDocCount(entries)};
+}
+// ตรวจด่านสด → true = ผ่าน (หรือด่านปิดอยู่) · false = ไม่ผ่านและบอกผู้ใช้แล้ว (toast) · phase: 'click' (กดการ์ด) | 'file' (หลังเลือกไฟล์ ก่อนอ่านไฟล์)
+async function _adjErpGuardCheck(phase){
+  if(!_adjErpGuardOn())return true;
+  const r=await _adjGuardFreshRead();   // ผลอ่านสดวาดการ์ดเองผ่าน _adjHistRefreshUi · ผู้เรียกวาดซ้ำใน finally ของตัวเอง
+  if(r.ok&&r.count>0)return true;
+  if(r.ok){
+    toast(phase==='file'?'ไม่มีเอกสารที่ส่งออกในรอบนี้แล้ว (อาจถูก ↩ คืนรายการ) — ไม่ได้แนบไฟล์':'ยังแนบ R02.102 ไม่ได้ — ต้อง Export Text และระบุเลขที่เอกสารก่อน','warn',7000);
+    return false;
+  }
+  if(r.error==='stale')return false;
+  toast(`ตรวจประวัติจาก Cloud ไม่ได้ ลองใหม่ (${r.error})`,'warn',7000);
+  return false;
 }
 // เภสัชแนบเองได้ — ไม่ผ่าน openAdjFilePicker (การ์ด LOT/ราคาล็อกไว้ให้ Admin)
-function openAdjErpFilePicker(){
+// 🔒 ตรวจประวัติสดก่อนเปิดหน้าต่างเลือกไฟล์ · ด่านปิด = เปิดทันทีเหมือนเดิมทุกไบต์
+async function openAdjErpFilePicker(){
   if(!_adjErpEnabled())return;
   if(_adjErpBusy){toast('กำลังตรวจไฟล์ Report ก่อนหน้า — รอสักครู่','warn');return;}
+  if(_adjErpGuardOn()){
+    if(_adjErpGuardChecking)return;   // กดซ้ำระหว่างตรวจสด
+    _adjErpGuardChecking=true;_refreshAdjErpCard();
+    let ok=false;
+    try{ok=await _adjErpGuardCheck('click');}finally{_adjErpGuardChecking=false;_refreshAdjErpCard();}
+    if(!ok)return;
+    // เบราว์เซอร์เปิดหน้าต่างเลือกไฟล์ได้เมื่อเพิ่งมีการคลิก — ถ้าตรวจสดช้าจนสิทธิ์หมด ให้กดอีกครั้ง (ครั้งถัดไปผ่านเร็ว)
+    if(navigator.userActivation&&!navigator.userActivation.isActive){toast('ปลดล็อกแล้ว — กดการ์ดอีกครั้ง','info',4000);return;}
+  }
   const el=document.getElementById('adjErpFileInput');if(el)el.click();
 }
 // parseFile แบบ Promise — parseFile ไม่เรียก callback เมื่อนามสกุลไม่รองรับ/อ่านไฟล์ล้ม จึงต้องมีด่านนามสกุล + หมดเวลา (ไม่งั้นการ์ดค้าง "กำลังตรวจ")
@@ -11109,6 +11190,7 @@ async function handleAdjErpFiles(event){
   const branch=currentBranch,epoch=_countResetAt||'';
   _adjErpBusy=true;_refreshAdjErpCard();
   try{
+    if(!await _adjErpGuardCheck('file'))return;   // 🔒 ตรวจประวัติสดซ้ำหลังเลือกไฟล์ ก่อนอ่านไฟล์ (ประวัติอาจเปลี่ยนระหว่างเลือก) · ด่านปิด = ผ่านทันที
     const parsed=[];
     for(const f of files){
       let rows;
@@ -12234,7 +12316,7 @@ function _adjHistIndex(){
   return _adjHistIdx;
 }
 function _adjHistCovers(dir,sku,base){const ix=_adjHistIndex();return !!ix&&ix.keys.has(_adjHistKey(dir,sku,base));}
-function _adjHistApply(branch,epoch,entries,by,at){_adjHist={branch,countResetAt:epoch||'',entries,updatedBy:by||'',updatedAt:at||''};}
+function _adjHistApply(branch,epoch,entries,by,at){_adjHist={branch,countResetAt:epoch||'',entries,updatedBy:by||'',updatedAt:at||''};_adjHistLoadedFor=branch;}
 // วาดใหม่ทุกจุดที่เห็นประวัติ: ป้าย 📦 + ปุ่มประวัติ · ตาราง 📦 (ถ้าเปิดอยู่) · ป็อปอัพประวัติ (ถ้าเปิดอยู่)
 function _adjHistRefreshUi(force){
   updateAdjustDocCount();
@@ -12242,6 +12324,7 @@ function _adjHistRefreshUi(force){
   if(ov&&ov.style.display==='flex')renderAdjustDocTable(force);
   const hv=document.getElementById('adjHistPopupOverlay');
   if(hv&&hv.style.display==='flex')renderAdjHistTable();
+  _refreshAdjErpCard();   // 🔒 การ์ด R02.102 ล็อก/ปลดล็อกตามประวัติ — ทุกจุดที่ประวัติเปลี่ยน (โหลด/Export/↩/📥/อ่านสดของด่าน) ผ่านที่นี่ที่เดียว
 }
 function _refreshAdjHistBtn(){
   const b=document.getElementById('adjHistBtn');if(!b)return;
@@ -12255,7 +12338,7 @@ async function _loadAdjHistFromCloud(){
   try{const snap=await _adjHistRef(branch).get();st=snap.exists?_adjHistFromDoc(snap.data()):null;}
   catch(e){console.warn('[adjhist load]',e&&e.message);return;}
   if(token!==_adjHistReadToken||!_adjHistEnabled()||currentBranch!==branch)return;   // ผลอ่านที่ถูกแซง (บันทึกใหม่/เปิดซ้ำ/logout) ถูกทิ้ง
-  _adjHist=st?{...st,branch}:null;
+  _adjHist=st?{...st,branch}:null;_adjHistLoadedFor=branch;
   _adjHistRefreshUi();
 }
 // เอกสารใหม่ชนกับที่มีอยู่? → {type:'dup',entry} (เลขที่เอกสารซ้ำ) | {type:'overlap',hits:[{sku,no,by}]} (แถวเดียวกันถูกส่งออกในเอกสารอื่นแล้ว) | null
@@ -12359,6 +12442,9 @@ function openAdjDocNoModal(plan){
   const s=document.getElementById('adjDocNoSummary');if(s)s.textContent=_adjDocNoSummaryText(plan);
   const i=document.getElementById('adjDocNoInput');if(i)i.value='';
   _adjDocNoMsg('','');
+  // 🔒 บอกผู้ใช้ว่าเลขที่เอกสารนี้คือสิ่งที่ปลดล็อกการ์ด R02.102 (ด่านปิด = ข้อความเดิมทุกตัวอักษร)
+  const nt=document.getElementById('adjDocNoNote');
+  if(nt){if(nt.dataset.base==null)nt.dataset.base=nt.textContent;nt.textContent=nt.dataset.base+(_adjErpGuardOn()?' · หลังดาวน์โหลดแล้วจึงแนบรายงาน R02.102 ที่การ์ด 🧾 ได้':'');}
   const ok=document.getElementById('adjDocNoOk');if(ok){ok.disabled=false;ok.textContent='⬇️ ดาวน์โหลด';}
   const m=document.getElementById('adjDocNoModal');if(m)m.style.display='flex';
   setTimeout(()=>{const x=document.getElementById('adjDocNoInput');if(x)x.focus();},50);
@@ -12747,7 +12833,7 @@ function updateAdjustDocPanel(){
     // ผลตรวจกับ ERP (local) — ของที่บันทึกไว้บน cloud ยังอยู่ เปิดป็อปอัพครั้งหน้าอ่านใหม่
     // ผู้ช่วยสาขายายังต้องใช้ผลนี้กับการ์ด "Stock Adj เข้าระบบ" (_adjErpCardOn) → ล้างเฉพาะเมื่อไม่มีใครใช้ (logout/สาขาอื่น/สวิตช์ปิด)
     if(!_adjErpCardOn()){_adjErp=null;_adjErpReadToken++;}
-    _adjHist=null;_adjHistReadToken++;_adjHistExpanded.clear();_adjHistUndoArm='';_adjHistImportCur=null;   // ประวัติปรับปรุง (local) — ของบน cloud ยังอยู่ ล็อกอินครั้งหน้าอ่านใหม่
+    _adjHist=null;_adjHistLoadedFor=null;_adjHistReadToken++;_adjHistExpanded.clear();_adjHistUndoArm='';_adjHistImportCur=null;   // ประวัติปรับปรุง (local) — ของบน cloud ยังอยู่ ล็อกอินครั้งหน้าอ่านใหม่
     _adjErpAck=null;_adjErpAckReadToken++;_adjErpAckEdit='';   // รับทราบปรับยอดนอกใบ (local) — ของบน cloud ยังอยู่ เปิด 📦 ครั้งหน้าอ่านใหม่   // ประวัติปรับปรุง (local) — ของบน cloud ยังอยู่ ล็อกอินครั้งหน้าอ่านใหม่
   }else _loadAdjHistFromCloud();   // อ่านประวัติตอนเข้าใช้งาน (ไม่รอ) เพื่อให้ป้ายตัวเลขปุ่ม 📦 ไม่นับแถวที่ส่งออกไปแล้ว — กรองรอบนับตอนใช้ จึงไม่ต้องรอ _countResetAt
   updateAdjustDocCount();

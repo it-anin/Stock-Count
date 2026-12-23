@@ -6,7 +6,7 @@
 const { test, expect, closeApp, requireEmulator } = require('../../lib/hooks');
 const { bootFreshCount, bootJoinCount, PROJECT_ID } = require('../../lib/scenario');
 const { waitForDoc, getDoc } = require('../../lib/emulator');
-const { seedItems } = require('../../lib/seed');
+const { seedItems, seedExportedDoc } = require('../../lib/seed');
 
 const HDR = ['SYSWAREHOUSEID', 'TRANDATE', 'TRANNO', 'REFERENCENO1', 'SYSVOUCHERID', 'SYSSALEID', 'TOTAL', 'TOTALVAT', 'GRANDTOTAL', 'FCANCEL',
   'TAXRATE', 'SYSPERSONID', 'SYSBRANCHID', 'FPROCESS', 'SCANCODE', 'ITEMNAME', 'SYSUNITID', 'BASEQUANTITY', 'QUANTITY', 'SYSITEMID', 'PRICE',
@@ -58,6 +58,7 @@ test.describe('ใบ 📦 — ตรวจกับ ERP ซิงก์ข้�
 
   test('A แนบ → cloud → B เห็น · แนบพร้อมกันคนละรายงานไม่หาย · รอบนับใหม่ไม่ใช้ผลเก่า', async ({ browser }) => {
     const A = await bootFreshCount(browser, { role: 'pharmacist', user: 'PharmA', mode: 'desktop' });
+    await seedExportedDoc(PROJECT_ID, 'SRC', A.epoch);   // ด่านเอกสารที่ส่งออก: ต้องมีเอกสารที่ส่งออก ≥ 1 ใบในรอบนี้ (อ่านสดจาก emulator) ก่อนแนบ R02.102 — ด่านเปิดอยู่จริงตลอดสเปกนี้
     // Stock Adj ตรงที่แช่เลขตอน Confirm: S-F05 ขาด 2 · S-MULTI ขาด 5 · S-NORM เกิน 2
     const DIRECT = { status: 'stock_adjustment', auditStatus: 'stock_adjustment', initialStatus: 'stock_adjustment', auditor: '', directAdj: true, scannedBy: 'PDA-A' };
     await seedItems(PROJECT_ID, 'SRC', A.epoch, [

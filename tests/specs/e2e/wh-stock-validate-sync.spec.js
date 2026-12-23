@@ -7,7 +7,7 @@
 const { test, expect, closeApp, requireEmulator } = require('../../lib/hooks');
 const { bootFreshCount, bootJoinCount, PROJECT_ID } = require('../../lib/scenario');
 const { waitForDoc, getDoc } = require('../../lib/emulator');
-const { seedItems } = require('../../lib/seed');
+const { seedItems, seedExportedDoc } = require('../../lib/seed');
 const { msheet } = require('../../lib/movement-report');
 
 const now = new Date();
@@ -35,6 +35,7 @@ test.describe('✅ Stock Validate ของ WH — ซิงก์ข้าม�
 
   test('A แนบ → cloud → B ป้ายขยับเอง (listener) · รับทราบ → WH_adjerpack · พนักงานคลังไม่เห็น · รอบใหม่ไม่ใช้ผลเก่า', async ({ browser }) => {
     const A = await bootFreshCount(browser, { branch: 'WH', role: 'supervisor', user: 'SupA', mode: 'desktop' });
+    await seedExportedDoc(PROJECT_ID, 'WH', A.epoch);   // ด่านเอกสารที่ส่งออก: หัวหน้าคลังต้องมีเอกสารที่ส่งออก ≥ 1 ใบในรอบนี้ ก่อนแนบ R02.102 — ด่านเปิดอยู่จริงตลอดสเปกนี้
     // Stock Adj ของคลัง: ยอดวัน Recheck แช่ไว้ที่ systemQty · recheckQty = ยอดที่หัวหน้าคลังยืนยัน (ไม่ผูก op = รูปแบบข้อมูลเดิม ใช้ได้เหมือนกัน)
     const ADJ = { status: 'stock_adjustment', auditStatus: 'stock_adjustment', initialStatus: 'audit', auditor: 'SupA', scannedBy: 'W-A' };
     await seedItems(PROJECT_ID, 'WH', A.epoch, [
