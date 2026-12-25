@@ -40,7 +40,8 @@ AGENT_DIR = Path(__file__).resolve().parent
 EXIT_OK, EXIT_ERROR, EXIT_CONFIG, EXIT_DB, EXIT_GUARD = 0, 1, 2, 3, 4
 R05_CSV_NAME = "R05.106.CSV"
 IMPORT_TIMEOUT_SECONDS = 600
-FALLBACK = "สำรอง: BOT05106 จะอัป R05 จาก CSV ให้เองราว 07:55 · ถ้าไม่ขึ้น อัป R05.106.CSV ผ่านเว็บใน Admin Mode"
+FALLBACK = ("สำรอง: ถ้า BOT05106 ยังเปิดอยู่จะอัป R05 จาก CSV ให้เองราว 07:55 · "
+            "ไม่งั้น export R05.106 จาก ProMaxx แล้วอัปผ่านเว็บใน Admin Mode")
 
 IDENTITY_SQL = ("SELECT SUSER_SNAME() AS login_name, DB_NAME() AS db_name, "
                 "IS_SRVROLEMEMBER('sysadmin') AS is_sysadmin, IS_MEMBER('db_owner') AS is_owner")

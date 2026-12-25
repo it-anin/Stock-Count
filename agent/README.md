@@ -120,6 +120,33 @@ Set-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T
 
 **ย้อนกลับ:** `Disable-ScheduledTask -TaskName "StockAgentR05"` (ของเดิมทำงานต่อเหมือนไม่เคยมี agent)
 
+## เลิกใช้ BOT05106 (แผนในอนาคต)
+
+ตัดสินใจแล้ว: จะเลิกใช้ `BOT05106` เพราะเป็นบอทคลิกเมาส์ในโปรแกรม ถ้า SeniorSoft อัปเดตแล้วหน้าจอเปลี่ยน บอทจะทำงานผิด
+`BOT05106` เปิด "ตัวสำรองอัตโนมัติ" ไว้ได้แค่ช่วงเปลี่ยนผ่านเท่านั้น
+
+ก่อนปิด ต้องมีตัวแทนให้ทุกระบบที่ใช้ข้อมูลจากมัน:
+
+| ระบบ | ตอนนี้ได้ข้อมูลจาก | ตัวแทน |
+|---|---|---|
+| Stock Count (Firestore) | `BOT05106` เรียก `auto-r05` | agent ตัวนี้ |
+| `anin_sale_support` (Supabase) | `BOT05106 --then-upload` | `price-agent.mjs` ของ repo นั้น (อ่าน MSSQL รอบ 08:00) |
+| `AninMasterLocation` | `scripts/import-catalog.mjs` อ่าน `run-upload-stock\R05.106.CSV` | export เอง หรือเปลี่ยนไปอ่าน MSSQL |
+
+⚠️ **คู่มือ `วิธีติดตั้ง-agent-ราคา.md` ของ `anin_sale_support` สั่งให้หยุด Task `botr05106`**
+ห้ามทำขั้นนั้นก่อน agent ตัวนี้ใช้จริง ไม่งั้นระบบนับสต็อกจะไม่ได้ R05 ใหม่
+
+ลำดับ:
+
+1. ช่วงเทียบผล (ต้องมี `BOT05106` เพราะใช้ CSV ของมันเทียบ)
+2. สลับ agent เป็น `r05` ใช้จริง โดยยังเปิด `BOT05106` ไว้ 1-2 สัปดาห์
+3. จัดการ `AninMasterLocation` (ไม่งั้นสคริปต์จะอ่านไฟล์เก่า)
+4. เปิด `price-agent.mjs` ตามคู่มือของ `anin_sale_support` ถึงตอนนี้จึงหยุด `BOT05106` ได้
+   ปิดไม่ลบ: `Disable-ScheduledTask -TaskName "BOT05106"` · ย้อนกลับด้วย `Enable-ScheduledTask`
+
+**หลังอัปเดต ProMaxx:** agent ไม่ได้คลิกหน้าจอ แต่โครงฐานข้อมูลหรือตัวรายงานยังเปลี่ยนได้
+ให้ export R05.106 เองหนึ่งครั้งลง `run-upload-stock` แล้วรัน `py .\stock_agent.py r05 --compare`
+
 ## คำสั่งและ exit code
 
 | คำสั่ง | ทำอะไร | เขียน Firestore |
