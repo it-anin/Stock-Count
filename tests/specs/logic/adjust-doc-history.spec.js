@@ -2,7 +2,7 @@
 //   ปุ่ม Header ของ 📦 · Export Text ต้องกรอก "เลขที่เอกสาร" ก่อนดาวน์โหลด · กรอกแล้วแถวในไฟล์ย้ายไปประวัติและหายจากตาราง
 //   สวิตช์ ADJUST_DOC_HISTORY (false = ไม่มีปุ่ม/ช่องเลขที่เอกสาร/การซ่อนแถว = ทางถอย) · ที่เก็บ stock_sessions/{branch}_adjhist (fake Firestore: get + runTransaction)
 //
-// เทสนี้ตรึง 12 ด้าน — ข้อ 1–2 · 5–6 สำคัญที่สุด: "ไฟล์กับประวัติ/ตารางต้องตรงกัน" และ "เขียน cloud ไม่ผ่านต้องไม่เกิดอะไรขึ้นเลย (atomic)"
+// เทสนี้ตรึง 13 ด้าน — ข้อ 1–2 · 5–6 สำคัญที่สุด: "ไฟล์กับประวัติ/ตารางต้องตรงกัน" และ "เขียน cloud ไม่ผ่านต้องไม่เกิดอะไรขึ้นเลย (atomic)"
 //   1. ★ Export Text → modal เลขที่เอกสาร → ดาวน์โหลด · แถวในไฟล์ (20 แถวของหน้าที่เห็น) หายจากตาราง หน้าถัดไปเลื่อนมาเป็นหน้า 1 · ป้ายปุ่ม 📦/ปุ่มประวัติลดตาม
 //   2. ★ ช่องว่าง = ไม่ดาวน์โหลดและไม่เขียนอะไร · พิมพ์เล็ก/เว้นวรรค → ตัวพิมพ์ใหญ่ไม่มีช่องว่าง · เลขซ้ำถูกบล็อก · ไม่ขึ้นต้น ORDS/IRPS = เตือนแต่ไม่บล็อก
 //   3. ส่งออกต่อทีละหน้าจนตารางว่าง (หน้าสุดท้ายหน้าเดียว = ไม่มี _pN) · ชื่อไฟล์ใช้เลขที่เอกสาร
@@ -14,6 +14,7 @@
 //   9. ผูกรอบนับ: เริ่มรอบใหม่ = ว่าง · doc รอบเก่าบน cloud ถูกแทนที่ตอน Export ครั้งแรกของรอบใหม่
 //  10. Export Excel ไม่ถามเลขที่เอกสาร แต่ไม่เห็นแถวที่ย้ายไปประวัติแล้ว · การ์ด ERP ไม่รายงาน SKU ที่ส่งออกแล้วเป็น "มีใบใน ERP แต่ไม่อยู่ในแท็บนี้"
 //  11. WH (supervisor): ใช้ได้เหมือนกัน (doc WH_adjhist) · role ที่ไม่มีสิทธิ์ = เส้นทางเดิม
+//  13. ★ ขั้นตอน Export Text ไม่มีเลข "หน้า x/y" (25 ธ.ค. 2026 · ผู้ใช้สั่ง): ป้ายปุ่ม · คำอธิบายปุ่ม · หน้าต่างเลขที่เอกสาร · ข้อความตอนส่งครบ — ปิดประวัติ = มีเลขหน้าเหมือนเดิม
 //  12. ทางถอย: สวิตช์ปิด = ไม่มีปุ่ม/modal · Export Text ชื่อไฟล์เดิม (_p1) · แถวที่เคยส่งออกโผล่กลับ · exportAdjustDocText() เรียกตรง = เหมือนเดิมทุกไบต์ (เทส 📦 เดิมพึ่งพา)
 const { test, expect, bootBare, closeApp } = require('../../lib/hooks');
 
@@ -120,15 +121,15 @@ test('ค่าเริ่มต้นที่ส่งมอบ: ADJUST_DOC_H
   await closeApp(app);
 });
 
-test('Export Text → กรอกเลขที่เอกสาร → ไฟล์ตรงกับ 20 แถวที่เห็น · แถวหายจากตาราง หน้าถัดไปเลื่อนมา · ป้ายปุ่มลดตาม · เก็บเข้าประวัติ', async ({ browser }) => {
+test('Export Text → กรอกเลขที่เอกสาร → ไฟล์ตรงกับ 20 แถวที่เห็น · แถวหายจากตาราง หน้าถัดไปเลื่อนมา · ป้ายตัวเลขปุ่ม 📦 ลดตาม · เก็บเข้าประวัติ', async ({ browser }) => {
   const app = await bootBare(browser);
   await seed(app.page);
   await render(app.page);
-  expect(await read(app.page)).toMatchObject({ skus: ids('O', 1, 20), count: '45 รายการ', badge: '70', histBtn: '0', exportBtn: '⬇️ Export Text · หน้า 1/3' });
+  expect(await read(app.page)).toMatchObject({ skus: ids('O', 1, 20), count: '45 รายการ', badge: '70', histBtn: '0', exportBtn: '⬇️ Export Text' });
 
   // กดปุ่มจริง → modal ขึ้น (ยังไม่ดาวน์โหลด · ยังไม่เขียน cloud)
   await clickExport(app.page);
-  expect(await modal(app.page)).toMatchObject({ open: true, summary: 'ORDS · 20 รายการ · หน้า 1/3 (แถวที่ 1–20 จาก 45)', err: '' });
+  expect(await modal(app.page)).toMatchObject({ open: true, summary: 'ORDS · 20 รายการ (แถวที่ 1–20 จาก 45)', err: '' });
   expect(await files(app.page)).toEqual([]);
   expect(await store(app.page)).toBeNull();
 
@@ -141,7 +142,7 @@ test('Export Text → กรอกเลขที่เอกสาร → ไ�
   expect(lines(await lastText(app.page))).toEqual(ids('O', 1, 20).map((s) => [s, '2']));   // ไฟล์ = 20 แถวที่เห็นก่อนกด
 
   // ตาราง: 20 แถวนั้นหาย · O021… เลื่อนมาเป็นหน้า 1 (ยังเหลือ 25 → 2 หน้า) · ป้ายตัวเลขลดตาม · ปุ่มประวัติ = 1
-  expect(await read(app.page)).toMatchObject({ skus: ids('O', 21, 40), count: '25 รายการ', badge: '50', histBtn: '1', exportBtn: '⬇️ Export Text · หน้า 1/2', page: 1 });
+  expect(await read(app.page)).toMatchObject({ skus: ids('O', 21, 40), count: '25 รายการ', badge: '50', histBtn: '1', exportBtn: '⬇️ Export Text', page: 1 });
   const st = await store(app.page);
   expect(st.epoch).toBe(EPOCH);
   expect(st.by).toBe('Pharm');
@@ -238,6 +239,58 @@ test('คีย์บอร์ด/เมาส์ใน modal: Enter = ดาว
   await closeApp(app);
 });
 
+// เลขหน้า ("หน้า 1/3") ชวนให้กดเปลี่ยนหน้า ทั้งที่ต้องกดซ้ำที่เดิม (แถวที่ส่งแล้วหายไป รายการถัดไปเลื่อนขึ้นมาแทน) — แถบเปลี่ยนหน้ามุมซ้ายล่างเป็นคนละตัว ยังบอกหน้าตามเดิม
+const PAGE_NO = /หน้า\s*\d/;
+test('★ ขั้นตอน Export Text ไม่มีเลข "หน้า x/y": ป้ายปุ่ม · คำอธิบายปุ่ม · หน้าต่างเลขที่เอกสาร · ข้อความตอนส่งครบ — ทุกหน้า/ทุกแท็บ/หลังส่งออก/WH · บอกเป็นช่วงแถวแทน · ปิดประวัติ = มีเลขหน้าเหมือนเดิม', async ({ browser }) => {
+  const app = await bootBare(browser);
+  const btn = () => app.page.evaluate(() => { const b = document.getElementById('adjExportTextBtn'); return { text: b.textContent, title: b.title }; });
+  const tab = (t) => app.page.evaluate((t) => setAdjDocFilter(t, document.getElementById(t === 'ords' ? 'adjBtnOrds' : 'adjBtnIrps')), t);
+  const goto = (p) => app.page.evaluate((p) => setAdjDocPage(p), p);
+  const check = async (range, at) => {
+    const b = await btn();
+    expect(b.text, at).toBe('⬇️ Export Text');
+    expect(b.title, at).not.toMatch(PAGE_NO);
+    expect(b.title, at).toContain(range);                                                // ยังรู้ว่าไฟล์นี้คือแถวไหนจากทั้งหมดเท่าไร (ไม่เงียบว่าไฟล์ไม่ครบทั้งแท็บ)
+    expect(b.title, at).toContain('กดซ้ำได้เลย ไม่ต้องเปลี่ยนหน้า');
+    await clickExport(app.page);
+    const m = await modal(app.page);
+    expect(m.open, at).toBe(true);
+    expect(m.summary, at).not.toMatch(PAGE_NO);
+    expect(m.summary, at).toContain(`(${range})`);
+    await app.page.evaluate(() => closeAdjDocNoModal());
+  };
+  await seed(app.page); await render(app.page);
+  await check('แถวที่ 1–20 จาก 45', 'ORDS หน้าแรก');
+  await goto(2); await check('แถวที่ 21–40 จาก 45', 'ORDS หน้ากลาง');
+  await goto(3); await check('แถวที่ 41–45 จาก 45', 'ORDS หน้าสุดท้าย');
+  await tab('irps'); await check('แถวที่ 1–20 จาก 25', 'IRPS');
+  await tab('ords'); await exportWith(app.page, 'ORDSBY001'); await check('แถวที่ 1–20 จาก 25', 'หลังส่งออก');
+  expect(await app.page.evaluate(() => document.getElementById('adjPgInfo').textContent)).toBe('หน้า 1 / 2 (1–20)');   // แถบเปลี่ยนหน้ายังอยู่
+  await seed(app.page, { branch: 'WH', role: 'supervisor' }); await render(app.page);
+  await check('แถวที่ 1–20 จาก 45', 'WH');
+  // หน้าเดียว (20 แถวพอดี) = ส่งทั้งแท็บในไฟล์เดียว → ไม่ต้องบอกช่วงแถว/ให้กดซ้ำ
+  await seed(app.page, { nO: 20 }); await render(app.page);
+  expect(await btn()).toEqual({ text: '⬇️ Export Text', title: 'Export ทุกรายการของแท็บนี้' });
+  await clickExport(app.page); expect((await modal(app.page)).summary).toBe('ORDS · 20 รายการ'); await app.page.evaluate(() => closeAdjDocNoModal());
+
+  // ส่งครบแล้ว เหลือแต่แถวที่แก้เป็น 0 หลายหน้า → ห้ามบอก "หน้า 1/3" (จะไล่เปิดหน้าอื่นหาทั้งที่ไม่มีอะไรเหลือ)
+  const allZero = () => app.page.evaluate(() => { for (const [k, d] of state.scanData) if (k.startsWith('O')) { d.adjQty = 0; d.adjBase = -2; } _adjResortRows(); renderAdjustDocTable(true); });
+  await seed(app.page); await allZero(); await clickExport(app.page);
+  expect((await modal(app.page)).open).toBe(false);
+  expect((await toasts(app.page)).at(-1)).toBe('ไม่มีรายการให้ Export ตามแท็บที่เลือก · ข้าม 20 (แก้เป็น 0)');
+  // ปิดการย้ายแถว 0 ไปท้ายตาราง (ทางถอยของงานนั้น): หน้าอื่นอาจยังมีของต้องส่ง → บอกหน้าเหมือนเดิม
+  await app.page.evaluate(() => { ADJUST_DOC_ZERO_LAST = false; }); await clickExport(app.page);
+  expect((await toasts(app.page)).at(-1)).toBe('ไม่มีรายการให้ Export ตามแท็บที่เลือก · หน้า 1/3 · ข้าม 20 (แก้เป็น 0)');
+  await app.page.evaluate(() => { ADJUST_DOC_ZERO_LAST = true; });
+
+  // ปิดประวัติ: แถวที่ส่งแล้วไม่หาย ต้องไล่เปลี่ยนหน้าเอง → เลขหน้าต้องกลับมา
+  await seed(app.page); await app.page.evaluate(() => { ADJUST_DOC_HISTORY = false; }); await render(app.page); await goto(2);
+  const off = await btn();
+  expect(off.text).toBe('⬇️ Export Text · หน้า 2/3');
+  expect(off.title).toBe('Export เฉพาะรายการในหน้าที่เห็น (หน้า 2/3 · แถวที่ 21–40 จาก 45) — เปลี่ยนหน้าแล้วกดอีกครั้งเพื่อ Export หน้าถัดไป · 📊 Export Excel ส่งออกทุกรายการ');
+  await closeApp(app);
+});
+
 test('ส่งออกต่อทีละหน้าจนตารางว่าง · หน้าสุดท้ายหน้าเดียว = ไม่มี _pN · ชื่อไฟล์ใช้เลขที่เอกสาร · ไฟล์ทุกหน้ารวมกันครบไม่ซ้ำไม่ตก', async ({ browser }) => {
   const app = await bootBare(browser);
   await seed(app.page);
@@ -246,7 +299,7 @@ test('ส่งออกต่อทีละหน้าจนตาราง�
   await exportWith(app.page, 'ORDSBY002');
   expect(await read(app.page)).toMatchObject({ skus: ids('O', 41, 45), count: '5 รายการ', exportBtn: '⬇️ Export Text', histBtn: '2' });   // เหลือ 5 = หน้าเดียว
   await clickExport(app.page);
-  expect((await modal(app.page)).summary).toBe('ORDS · 5 รายการ');                       // หน้าเดียว = ไม่มีข้อความ "หน้า X/Y"
+  expect((await modal(app.page)).summary).toBe('ORDS · 5 รายการ');                       // หน้าเดียว = ไม่ต้องบอกช่วงแถว
   await typeNo(app.page, 'ORDSBY003'); await submit(app.page);
   expect(await read(app.page)).toMatchObject({ skus: [], count: '0 รายการ', histBtn: '3', badge: '25' });
   expect(await app.page.evaluate(() => document.getElementById('adjustDocBody').textContent)).toContain('ไม่มีรายการ');
@@ -287,7 +340,7 @@ test('ตาราง/หน้าเปลี่ยนระหว่าง mod
   await submit(app.page);
   expect(await files(app.page)).toEqual([]);
   expect(await store(app.page)).toBeNull();
-  expect(await modal(app.page)).toMatchObject({ open: true, summary: 'ORDS · 20 รายการ · หน้า 1/3 (แถวที่ 1–20 จาก 44)', err: 'รายการในหน้านี้เปลี่ยนไประหว่างรอ — ตรวจสรุปด้านบนอีกครั้ง แล้วกดดาวน์โหลดอีกครั้ง' });
+  expect(await modal(app.page)).toMatchObject({ open: true, summary: 'ORDS · 20 รายการ (แถวที่ 1–20 จาก 44)', err: 'รายการในหน้านี้เปลี่ยนไประหว่างรอ — ตรวจสรุปด้านบนอีกครั้ง แล้วกดดาวน์โหลดอีกครั้ง' });
   // กดอีกครั้ง → ส่งออกชุดที่แสดงในสรุปใหม่
   await submit(app.page);
   expect(lines(await lastText(app.page)).map((l) => l[0])).toEqual([...ids('O', 1, 4), ...ids('O', 6, 21)]);
