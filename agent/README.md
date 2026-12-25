@@ -130,19 +130,20 @@ Set-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T
 | ระบบ | ตอนนี้ได้ข้อมูลจาก | ตัวแทน |
 |---|---|---|
 | Stock Count (Firestore) | `BOT05106` เรียก `auto-r05` | agent ตัวนี้ |
-| `anin_sale_support` (Supabase) | `BOT05106 --then-upload` | `price-agent.mjs` ของ repo นั้น (อ่าน MSSQL รอบ 08:00) |
+| `anin_sale_support` (Supabase) | `BOT05106 --then-upload` และ `price-agent.mjs` | `price-agent.mjs` เปิดใช้อยู่แล้ว (อ่าน MSSQL รอบ 08:00) |
 | `AninMasterLocation` | `scripts/import-catalog.mjs` อ่าน `run-upload-stock\R05.106.CSV` | export เอง หรือเปลี่ยนไปอ่าน MSSQL |
 
-⚠️ **คู่มือ `วิธีติดตั้ง-agent-ราคา.md` ของ `anin_sale_support` สั่งให้หยุด Task `botr05106`**
-ห้ามทำขั้นนั้นก่อน agent ตัวนี้ใช้จริง ไม่งั้นระบบนับสต็อกจะไม่ได้ R05 ใหม่
+ตอนนี้ Supabase จึงถูกเขียนสองรอบทุกเช้า: `BOT05106` 07:55 แล้ว agent ราคา 08:00 (เขียนทีหลัง จึงเป็นข้อมูลสุดท้าย)
+ถ้าบอทอัปล้มกลางคัน agent ราคารอบ 08:00 จะปฏิเสธ ("CSV upload is in progress") ให้กด Badge ดึงข้อมูลใหม่หลัง 15 นาที
+
+⚠️ คู่มือ `วิธีติดตั้ง-agent-ราคา.md` สั่งให้หยุด Task `botr05106` · อย่าเพิ่งหยุดจนถึงข้อ 3
+ไม่งั้นระบบนับสต็อกจะไม่ได้ R05 ใหม่
 
 ลำดับ:
 
 1. ช่วงเทียบผล (ต้องมี `BOT05106` เพราะใช้ CSV ของมันเทียบ)
-2. สลับ agent เป็น `r05` ใช้จริง โดยยังเปิด `BOT05106` ไว้ 1-2 สัปดาห์
-3. จัดการ `AninMasterLocation` (ไม่งั้นสคริปต์จะอ่านไฟล์เก่า)
-4. เปิด `price-agent.mjs` ตามคู่มือของ `anin_sale_support` ถึงตอนนี้จึงหยุด `BOT05106` ได้
-   ปิดไม่ลบ: `Disable-ScheduledTask -TaskName "BOT05106"` · ย้อนกลับด้วย `Enable-ScheduledTask`
+2. สลับ agent เป็น `r05` ใช้จริง โดยยังเปิด `BOT05106` ไว้ 1-2 สัปดาห์ และจัดการ `AninMasterLocation` ในช่วงนี้
+3. ปิด Task (ไม่ลบ): `Disable-ScheduledTask -TaskName "BOT05106"` · ย้อนกลับด้วย `Enable-ScheduledTask`
 
 **หลังอัปเดต ProMaxx:** agent ไม่ได้คลิกหน้าจอ แต่โครงฐานข้อมูลหรือตัวรายงานยังเปลี่ยนได้
 ให้ export R05.106 เองหนึ่งครั้งลง `run-upload-stock` แล้วรัน `py .\stock_agent.py r05 --compare`
