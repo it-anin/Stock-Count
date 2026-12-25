@@ -33,6 +33,7 @@ C:\Users\AninMainPC\Automation\stock-agent\
 ```
 
 ก๊อปรุ่นใหม่ทับได้ ไฟล์ `.env` ของคุณไม่อยู่ใน ZIP จึงไม่ถูกทับ
+บนเครื่องมี `Automation\auto-r05` อีกชุดที่ `BOT05106` เรียกใช้อยู่ ไม่ต้องแตะ (คนละชุดกับใน `stock-agent`)
 
 ### 3. ติดตั้ง pyodbc
 
@@ -91,25 +92,33 @@ Register-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T -Setting
        -Description "Stock agent: R05 จาก MSSQL (ช่วงเทียบ)" -Force
 ```
 
-**เกณฑ์ผ่าน:** ✅ `ตรงกันทุกบาร์โค้ด` ติดกัน 3 วัน · ถ้าขึ้น ⚠️ ให้เปิดไฟล์ `out\compare-*.txt`
-ความต่างที่ปกติได้คือมีคนแก้สินค้าใน ProMaxx หลังเวลาของไฟล์ CSV · ความต่างอื่นให้ส่งไฟล์นั้นมาตรวจ
+**เกณฑ์ผ่าน (ติดกัน 3 วัน):** ข้อความ Telegram ต้องมีทั้งสองอย่าง
+- `ตรงกันทุกบาร์โค้ด · ลำดับแถวตรงกัน`
+- `✅ เนื้อหาเหมือนเดิมทุกไบต์` = ผลจาก MSSQL เท่ากับที่ `BOT05106` เขียนขึ้น Firestore ตอน 07:55
 
-## สลับใช้จริง (ยังไม่พร้อม)
+ถ้าขึ้น ⚠️ ให้เปิดไฟล์ `out\compare-*.txt` · ความต่างที่ปกติได้คือมีคนแก้สินค้าใน ProMaxx หลังเวลาของไฟล์ CSV
+ความต่างอื่น หรือไม่มีบรรทัด `เนื้อหาเหมือนเดิม` ให้ส่งข้อความนั้นมาตรวจก่อนสลับ
 
-บน BIGYAMAINPC มีตัวอื่นเขียน R05 ขึ้น Firestore อยู่แล้ว ราว 07:55 หลังไฟล์ CSV ออกไม่กี่วินาที
-น่าจะเป็น `BOT05106` รุ่นที่ใหม่กว่าโค้ดบน GitHub (Task สั่ง `--hidden` ซึ่งใน repo `it-anin/botr05106` ไม่มี)
-ต้องรู้ก่อนว่าเป็นตัวไหน แล้วจึงกำหนดขั้นตอนสลับ ไม่งั้นจะมีสองตัวเขียนที่เดียวกัน
+## สลับใช้จริง (หลังผ่านเกณฑ์)
 
-ดู log ของบอท (อ่านอย่างเดียว):
+ตอนนี้ `BOT05106` ทำ 3 อย่างต่อกันราว 07:55 (ดูได้ใน `promaxx-bot\logs\bot.log`):
+
+1. export `R05.106.CSV` ลง `Desktop\run-upload-stock`
+2. อัป Supabase ให้โปรเจกต์ `anin_sale_support`
+3. เรียก `C:\Users\AninMainPC\Automation\auto-r05\run_auto_r05.bat` เขียน Firestore
+
+การสลับคือให้ agent เขียนก่อน แล้ว**ปล่อย `BOT05106` ไว้เป็นตัวสำรองอัตโนมัติ** (ไม่ต้องแก้บอท):
 
 ```powershell
-$B = "C:\Users\AninMainPC\Automation\promaxx-bot"
-Get-ChildItem $B -File | Select-Object Name, LastWriteTime
-Select-String -Path "$B\logs\bot.log" -Pattern 'firestore','global_r05','อัปโหลด' -SimpleMatch |
-  Select-Object -Last 15 -ExpandProperty Line
+$Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
+$A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r05" -WorkingDirectory $Root
+$T = New-ScheduledTaskTrigger -Daily -At "07:00"
+Set-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T
 ```
 
-`BOT05106` ต้องรันต่อไม่ว่าจะสลับแบบไหน: export CSV สำรอง และอัป Supabase ให้โปรเจกต์ `anin_sale_support` (`--then-upload`)
+ผลในแต่ละวัน: agent เขียนตอน 07:00 · ตอน 07:55 ข้อมูลเท่ากันจึงไม่เขียนซ้ำ · ถ้า agent ล้ม `BOT05106` อัปจาก CSV ให้เอง
+
+**ย้อนกลับ:** `Disable-ScheduledTask -TaskName "StockAgentR05"` (ของเดิมทำงานต่อเหมือนไม่เคยมี agent)
 
 ## คำสั่งและ exit code
 
