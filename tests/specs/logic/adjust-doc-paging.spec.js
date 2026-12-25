@@ -7,7 +7,7 @@
 //   2. สลับ ORDS↔IRPS / เปิดป็อปอัพใหม่ → กลับหน้า 1 (ไม่จำหน้าเดิม)
 //   3. ขอบ 20/21 แถว: 20 = ไม่มี pager · 21 = 2 หน้า · ใบว่าง = ไม่มี pager
 //   4. re-render (เลือก LOT · แก้จำนวน · โหลดข้อมูลเสร็จ) คงหน้า · วาดจริงแค่ 20 แถว (select/ช่องจำนวน) · LOT ที่เลือกอยู่ข้ามหน้า
-//   5. ★ Export Text ขณะอยู่หน้า 2 = เฉพาะ 20 แถวที่เห็น · ชื่อไฟล์ _p2 · ป้ายปุ่ม/toast บอกหน้า · Excel ยังครบทุกแถว · ปุ่มนับ 📦 ยังนับทุกแถว
+//   5. ★ Export Text ขณะอยู่หน้า 2 = เฉพาะ 20 แถวที่เห็น · (ปิดประวัติ) ชื่อไฟล์ _p2 · ป้ายปุ่ม/toast บอกหน้า · Excel ยังครบทุกแถว · ปุ่มนับ 📦 ยังนับทุกแถว
 //   6. ★ Export Text ทุกหน้าตรงกับที่เห็นบนตารางหน้านั้นเป๊ะ และรวมกันได้ครบทุกแถว ไม่ซ้ำไม่ตก
 //   7. ★ แถวแก้เป็น 0 / แก้จำนวน: ข้ามเฉพาะในหน้าที่ส่ง · toast นับเฉพาะหน้านั้น · หน้าที่ไม่มีแถวให้ส่ง = ไม่ออกไฟล์
 //   8. clamp หน้า (แถวหด · Infinity · NaN · ติดลบ · เกิน) · ใบว่างกลับหน้า 1
@@ -21,9 +21,10 @@ const DIRECT = (extra = {}) => ({ status: 'stock_adjustment', auditStatus: 'stoc
   countedQty: 8, timestamp: T, firstScanAt: T, scannedBy: 'Asst', directAdj: true, ...extra });
 
 // nO แถว ORDS (O001…: 8−10 = ขาด 2) แล้วต่อด้วย nI แถว IRPS (I001…: 13−10 = เกิน 3) — ลำดับใส่ = ลำดับในใบ
-async function seed(page, { nO = 45, nI = 25, role = 'pharmacist' } = {}) {
-  await page.evaluate(({ nO, nI, role, tpl }) => {
-    ADJUST_DOC_PAGE_SIZE = 20; ADJUST_DOC_QTY_EDIT = true; ADJUST_DOC_EXPORT_TEXT_BY_PAGE = true;
+// hist=false = เส้นทางที่ไม่มีเลขที่เอกสาร (exportAdjustDocText): แถวที่ส่งแล้วไม่หาย ต้องเปลี่ยนหน้าเอง ป้ายปุ่มจึงบอกหน้า · เปิดประวัติ (ค่าที่ส่งมอบ) = ไม่มีเลขหน้า ตรึงที่ adjust-doc-history.spec.js
+async function seed(page, { nO = 45, nI = 25, role = 'pharmacist', hist = true } = {}) {
+  await page.evaluate(({ nO, nI, role, hist, tpl }) => {
+    ADJUST_DOC_PAGE_SIZE = 20; ADJUST_DOC_QTY_EDIT = true; ADJUST_DOC_EXPORT_TEXT_BY_PAGE = true; ADJUST_DOC_HISTORY = hist;
     currentBranch = 'SRC'; currentRole = role; currentUser = 'Pharm';
     _branchScanPaused = false; _adjDocFilter = 'ords'; _adjDocPage = 1; _adjLoading = false;
     _lotMap.clear(); _lotSelected.clear(); _priceMap.clear();
@@ -43,7 +44,7 @@ async function seed(page, { nO = 45, nI = 25, role = 'pharmacist' } = {}) {
     };
     for (let i = 1; i <= nO; i++) add('O' + pad(i), 8);
     for (let i = 1; i <= nI; i++) add('I' + pad(i), 13);
-  }, { nO, nI, role, tpl: DIRECT() });
+  }, { nO, nI, role, hist, tpl: DIRECT() });
 }
 
 // สิ่งที่ผู้ใช้เห็นบนจอ ณ ตอนนี้ — ผ่านตารางและ pager จริง
@@ -194,7 +195,7 @@ test('re-render (เลือก LOT · แก้จำนวน · โหลด
 
 test('★ Export Text ขณะอยู่หน้า 2 = เฉพาะ 20 แถวที่เห็น · ชื่อไฟล์ _p2 · ป้ายปุ่ม/toast บอกหน้า · Excel ยังครบทุกแถว · IRPS ไม่ปน · ปุ่มนับ 📦 นับทุกแถว', async ({ browser }) => {
   const app = await bootBare(browser);
-  await seed(app.page);
+  await seed(app.page, { hist: false });
   await render(app.page);
 
   // หน้า 1 — ป้ายปุ่มบอกหน้าที่กดแล้วจะได้
@@ -334,7 +335,7 @@ test('★ ทางถอย Export Text: สวิตช์ปิด/ไม่�
   const app = await bootBare(browser);
   // ค่าที่ส่งมอบ (ก่อน seed ตั้งค่าเอง): Export Text ตามหน้า = เปิด · 20 แถวต่อหน้า
   expect(await app.page.evaluate(() => [ADJUST_DOC_EXPORT_TEXT_BY_PAGE, ADJUST_DOC_PAGE_SIZE])).toEqual([true, 20]);
-  await seed(app.page);
+  await seed(app.page, { hist: false });
   await render(app.page);
   await gotoPage(app.page, 2);
   expect(sendLines(await exportText(app.page))).toHaveLength(20);              // ค่าเริ่มต้น = ตามหน้า
@@ -362,7 +363,7 @@ test('★ ทางถอย Export Text: สวิตช์ปิด/ไม่�
   }
 
   // หน้าเดียว (20 แถว พอดีขอบ) → เดิมทุกตัวอักษร: ไม่มี _p · ไม่มี "หน้า" ใน toast · ป้ายปุ่มเดิม
-  await seed(app.page, { nO: 20, nI: 5 });
+  await seed(app.page, { nO: 20, nI: 5, hist: false });
   await render(app.page);
   expect(await exportBtn(app.page)).toEqual({ text: '⬇️ Export Text', title: 'Export ทุกรายการของแท็บนี้' });
   expect(sendLines(await exportText(app.page))).toEqual(range('O', 1, 20).map((s) => [s, '2']));
@@ -370,7 +371,7 @@ test('★ ทางถอย Export Text: สวิตช์ปิด/ไม่�
   expect(await lastToast(app.page, 'Export ORDS')).toBe('Export ORDS 20 รายการ (Text) สำเร็จ');
 
   // ใบที่เคยมีหลายหน้าแล้วว่างลง → ป้ายปุ่มกลับเป็นเดิม (ไม่ค้าง "หน้า 3/3") · ไม่ออกไฟล์ · toast เดิม
-  await seed(app.page);
+  await seed(app.page, { hist: false });
   await render(app.page);
   await gotoPage(app.page, 3);
   expect((await exportBtn(app.page)).text).toBe('⬇️ Export Text · หน้า 3/3');
