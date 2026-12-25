@@ -10923,16 +10923,18 @@ function _adjustDocPageView(rows){
   const pgn=_paginate(rows.length,ADJUST_DOC_PAGE_SIZE,_adjDocPage);
   return {pgn,view:rows.slice(pgn.start,pgn.start+pgn.size)};
 }
-// ป้าย/คำอธิบายปุ่ม ⬇️ Export Text — บอกว่ากดแล้วได้หน้าไหน (วาดพร้อมตารางใน renderAdjustDocTable) · หน้าเดียว/สวิตช์ปิด = ข้อความเดิม
+// ป้าย/คำอธิบายปุ่ม ⬇️ Export Text (วาดพร้อมตารางใน renderAdjustDocTable) · หน้าเดียว/สวิตช์ปิด = ข้อความเดิม
+//   เปิดประวัติ 🗂️ (ค่าที่ส่งมอบ): ⛔ ห้ามมีเลข "หน้า x/y" (25 ธ.ค. 2026 · ผู้ใช้สั่ง — เห็นแล้วชวนให้กดเปลี่ยนหน้า = ข้ามรายการ เพราะแถวที่ส่งแล้วหายไปและรายการถัดไปเลื่อนขึ้นมาแทน)
+//     ใช้กับหน้าต่างเลขที่เอกสาร (pageNote) และ "ไม่มีรายการให้ Export" (onAdjExportTextClick) ด้วย — บอกเป็นช่วงแถวแทน
+//   ปิดประวัติ: แถวที่ส่งแล้วไม่หาย ต้องไล่เปลี่ยนหน้าเอง → คงเลขหน้าไว้ทุกที่
 function _updateAdjExportTextBtn(pgn,total){
   const b=document.getElementById('adjExportTextBtn');if(!b)return;
-  const paged=ADJUST_DOC_EXPORT_TEXT_BY_PAGE&&pgn.pages>1;
-  // มีประวัติ: แถวที่ส่งแล้วหายไป รายการถัดไปเลื่อนขึ้นมาแทน → เปลี่ยนหน้าแล้วจะข้ามรายการ ต้องบอกให้กดซ้ำที่หน้าเดิม
-  const next=_adjHistEnabled()?'ส่งออกแล้วรายการถัดไปเลื่อนขึ้นมาแทน กดซ้ำที่หน้าเดิมได้เลย':'เปลี่ยนหน้าแล้วกดอีกครั้งเพื่อ Export หน้าถัดไป';
-  b.textContent=paged?`⬇️ Export Text · หน้า ${pgn.page}/${pgn.pages}`:'⬇️ Export Text';
-  b.title=paged
-    ?`Export เฉพาะรายการในหน้าที่เห็น (หน้า ${pgn.page}/${pgn.pages} · แถวที่ ${pgn.start+1}–${Math.min(pgn.start+pgn.size,total)} จาก ${total}) — ${next} · 📊 Export Excel ส่งออกทุกรายการ`
-    :'Export ทุกรายการของแท็บนี้';
+  const paged=ADJUST_DOC_EXPORT_TEXT_BY_PAGE&&pgn.pages>1,hist=_adjHistEnabled();
+  const range=`แถวที่ ${pgn.start+1}–${Math.min(pgn.start+pgn.size,total)} จาก ${total}`;
+  b.textContent=paged&&!hist?`⬇️ Export Text · หน้า ${pgn.page}/${pgn.pages}`:'⬇️ Export Text';
+  b.title=!paged?'Export ทุกรายการของแท็บนี้'
+    :hist?`Export เฉพาะรายการที่เห็นในตาราง (${range}) — ส่งออกแล้วรายการถัดไปเลื่อนขึ้นมาแทน กดซ้ำได้เลย ไม่ต้องเปลี่ยนหน้า · 📊 Export Excel ส่งออกทุกรายการ`
+    :`Export เฉพาะรายการในหน้าที่เห็น (หน้า ${pgn.page}/${pgn.pages} · ${range}) — เปลี่ยนหน้าแล้วกดอีกครั้งเพื่อ Export หน้าถัดไป · 📊 Export Excel ส่งออกทุกรายการ`;
 }
 function _adjErpStateText(e){
   if(!e)return '';
@@ -12186,8 +12188,8 @@ function _adjTextExportPlan(){
   const {pgn,view}=_adjustDocPageView(vr.rows);
   const paged=ADJUST_DOC_EXPORT_TEXT_BY_PAGE&&pgn.pages>1;
   const all=paged?view:vr.rows;
-  const pageNote=paged?` · หน้า ${pgn.page}/${pgn.pages} (แถวที่ ${pgn.start+1}–${pgn.start+view.length} จาก ${vr.rows.length})`:'';   // สรุปใน modal เลขที่เอกสาร
-  const pageTag=paged?` · หน้า ${pgn.page}/${pgn.pages}`:'';   // toast — สั้น (ช่วงแถวดูได้ที่ title ปุ่ม/modal)
+  const pageNote=paged?` (แถวที่ ${pgn.start+1}–${pgn.start+view.length} จาก ${vr.rows.length})`:'';   // สรุปใน modal เลขที่เอกสาร — ไม่บอกเลขหน้า (ดู _updateAdjExportTextBtn)
+  const pageTag=paged?` · หน้า ${pgn.page}/${pgn.pages}`:'';   // toast ของเส้นทางที่ไม่มีประวัติ (exportAdjustDocText) — ต้องเปลี่ยนหน้าเอง จึงบอกหน้า
   const rows=all.filter(r=>r.qty>0);   // แก้เป็น 0 = ไม่ส่งแถวนั้น (ยังเห็นบนจอ — ดู _adjEditNote)
   return {dir:_adjDocFilter,vr,pgn,paged,all,pageNote,pageTag,rows};
 }
@@ -12464,7 +12466,8 @@ function onAdjExportTextClick(){
     // จัดลำดับใหม่ กลับหน้า 1 แล้วให้กดอีกครั้ง — ไม่ส่งออกให้เลย เพราะผู้ใช้ยังไม่เห็นแถวที่เลื่อนขึ้นมา
     const left=ADJUST_DOC_ZERO_LAST?plan.vr.rows.filter(r=>r.qty>0).length:0;
     if(left){_adjResortRows();setAdjDocPage(1);toast(`หน้านี้มีแต่แถวที่แก้เป็น 0 — ยังเหลือที่ต้องส่ง ${left} รายการ กด Export Text อีกครั้ง`,'warn');return;}
-    toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+plan.pageTag+_adjErpFilterNote(plan.vr)+_adjEditNote(plan.all),'warn');return;
+    // ถึงตรงนี้ = ทั้งแท็บไม่เหลือของต้องส่งแล้ว → ไม่บอกเลขหน้า (เห็น "หน้า 1/7" แล้วจะไล่เปิดหน้าอื่นหา) · ปิด ADJUST_DOC_ZERO_LAST = ข้อความเดิม (หน้าอื่นอาจยังมี)
+    toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+(ADJUST_DOC_ZERO_LAST?'':plan.pageTag)+_adjErpFilterNote(plan.vr)+_adjEditNote(plan.all),'warn');return;
   }
   openAdjDocNoModal(plan);
 }
