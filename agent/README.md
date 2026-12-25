@@ -32,14 +32,26 @@ C:\Users\AninMainPC\Automation\stock-agent\
     auto-r05\    ← รุ่นใน repo (agent เรียกตัวนี้ · ของเดิมที่ Desktop\auto-r05 ไม่ต้องแตะ)
 ```
 
-### 3. ติดตั้ง pyodbc
+### 3. หา Python แล้วติดตั้ง pyodbc
+
+Python แต่ละเครื่องอยู่คนละที่ ให้ดูว่าบอท R05 เดิม (ที่รันอยู่ทุกวัน) ใช้ตัวไหน:
 
 ```powershell
-cd C:\Users\AninMainPC\Automation\stock-agent\agent
-& "C:\Program Files\Python313\python.exe" -m pip install -r requirements.txt
+Select-String -Path C:\Users\AninMainPC\Desktop\auto-r05\auto_r05.log -Pattern 'using "' | Select-Object -Last 1
 ```
 
-ถ้าไม่มี path นี้ ให้ใช้ `py -3.13` แทน `& "C:\...\python.exe"` (ขั้นที่ 5 จะแสดง Python ที่ใช้ให้ดู)
+(ไม่มี log นี้: ใช้ `py -0p` หรือ `where.exe python` · ใน PowerShell ต้องพิมพ์ `where.exe` ไม่ใช่ `where`)
+
+ใส่ path ที่เห็นลงตัวแปร `$py` (ปิดหน้าต่าง PowerShell แล้วต้องตั้งใหม่) แล้วติดตั้ง:
+
+```powershell
+$py = "C:\...\python.exe"
+cd C:\Users\AninMainPC\Automation\stock-agent\agent
+& $py -m pip install -r requirements.txt
+& $py -c "import pyodbc; print(pyodbc.version, pyodbc.drivers())"
+```
+
+บรรทัดสุดท้ายต้องเห็น `ODBC Driver 17 for SQL Server` ในรายการ
 
 ### 4. สร้าง `.env`
 
@@ -48,8 +60,8 @@ cd C:\Users\AninMainPC\Automation\stock-agent\agent
 ### 5. ตรวจ
 
 ```powershell
-& "C:\Program Files\Python313\python.exe" .\stock_agent.py check
-& "C:\Program Files\Python313\python.exe" .\stock_agent.py notify-test
+& $py .\stock_agent.py check
+& $py .\stock_agent.py notify-test
 ```
 
 `check` ต้องจบด้วย `ผลตรวจ: ผ่านทั้งหมด` (อ่านทุกตารางได้ และ **เขียนไม่ได้**) · `notify-test` ต้องมีข้อความเข้าแชท
@@ -59,7 +71,7 @@ cd C:\Users\AninMainPC\Automation\stock-agent\agent
 ลองเองครั้งแรก (หลัง BOT05106 export CSV ของวันนี้แล้ว ราว 07:55):
 
 ```powershell
-& "C:\Program Files\Python313\python.exe" .\stock_agent.py r05 --compare
+& $py .\stock_agent.py r05 --compare
 ```
 
 คำสั่งนี้ **ไม่เขียน Firestore** · ส่งผลเข้า Telegram และเขียนรายละเอียดที่ `out\compare-*.txt`
@@ -122,6 +134,7 @@ exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Fires
 | `SELECT permission was denied` | ยังไม่ได้ GRANT: รัน `create_stock_readonly.sql` อีกรอบ |
 | แถวหด / ราคาหาย (exit 4) | ด่านของ auto-r05 กันไว้ ตรวจว่าข้อมูลใน ProMaxx เปลี่ยนจริงไหม |
 | ลำดับแถวต่างกัน | ค่าตรงกันแล้ว ไม่กระทบการใช้งาน |
+| `ยังไม่ได้ติดตั้ง pyodbc` (ตอนรันจาก Task) | `.bat` หยิบ Python คนละตัว: ดูบรรทัด `using "..."` ใน `stock_agent.log` แล้วติดตั้ง pyodbc ให้ตัวนั้น |
 | `PermissionError` | มีคนเปิดไฟล์ใน `out\` ค้างไว้ (เช่นเปิดใน Excel) ให้ปิดแล้วรันใหม่ |
 
 ## สำหรับคนแก้โค้ด
