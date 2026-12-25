@@ -1,0 +1,7 @@
+# ⛔ .env เก็บรหัส SQL และ token ของ Telegram: repo สาธารณะ ห้ามเข้า git
+.env
+# ไฟล์ CSV ที่ดึงจาก MSSQL และผลเทียบ (ข้อมูลจริง) · log เฉพาะเครื่อง
+out/
+stock_agent.log
+stock_agent.log.1
+__pycache__/
