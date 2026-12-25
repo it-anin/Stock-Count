@@ -181,12 +181,15 @@ test('compare: SQL ตรงกับ CSV ของ ProMaxx → ✅ · CSV เ�
   expect(r.out).not.toContain(PASSWORD);
 });
 
-test('compare: ลำดับต่างแต่ค่าตรง → ✅ บอกว่าลำดับต่าง · ไม่หยิบไฟล์ .part ของ ProMaxx', async () => {
+test('compare: ลำดับต่างแต่ค่าตรง → ✅ บอกว่าลำดับต่าง · ไม่หยิบไฟล์ .part หรือ R05.105', async () => {
   const s = setup({ promaxx: [...EXPECTED].reverse() });
   const part = s.p('promaxx', 'R05.106.part.CSV');   // ไฟล์ที่ ProMaxx ยังเขียนไม่เสร็จ (ใหม่กว่า)
   fs.writeFileSync(part, 'ครึ่งไฟล์');
   const later = new Date(Date.now() + 60e3);
   fs.utimesSync(part, later, later);
+  const price = s.p('promaxx', 'R05.105.CSV');       // รายงานราคาของบอทอื่น (ใหม่กว่า) อาจอยู่โฟลเดอร์เดียวกัน
+  fs.writeFileSync(price, 'ITEMID,PRICE\r\n');
+  fs.utimesSync(price, later, later);
   const r = await run(s, 'r05', '--compare');
   expect(r.code, r.out).toBe(0);
   expect(telegram.messages[0].text.startsWith('✅')).toBe(true);

@@ -1,6 +1,6 @@
 # Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV
 
-**สถานะ: เฟส 1a (R05.106 ตารางบาร์โค้ด) ยังไม่ได้ติดตั้งบนเครื่องจริง** · รันบน BIGYAMAINPC (เครื่องที่มี SQL Server ของ ProMaxx)
+**สถานะ: เฟส 1a (R05.106 ตารางบาร์โค้ด) อยู่ระหว่างติดตั้ง ยังไม่ได้ใช้จริง** · รันบน BIGYAMAINPC (เครื่องที่มี SQL Server ของ ProMaxx)
 
 ## ทำงานอย่างไร
 
@@ -29,26 +29,19 @@ MSSQL ของ ProMaxx (บัญชี stock_readonly อ่านอย่า
 ```
 C:\Users\AninMainPC\Automation\stock-agent\
     agent\       ← โฟลเดอร์นี้
-    auto-r05\    ← รุ่นใน repo (agent เรียกตัวนี้ · ของเดิมที่ Desktop\auto-r05 ไม่ต้องแตะ)
+    auto-r05\    ← รุ่นใน repo (agent เรียกตัวนี้)
 ```
 
-### 3. หา Python แล้วติดตั้ง pyodbc
+ก๊อปรุ่นใหม่ทับได้ ไฟล์ `.env` ของคุณไม่อยู่ใน ZIP จึงไม่ถูกทับ
 
-Python แต่ละเครื่องอยู่คนละที่ ให้ดูว่าบอท R05 เดิม (ที่รันอยู่ทุกวัน) ใช้ตัวไหน:
+### 3. ติดตั้ง pyodbc
 
-```powershell
-Select-String -Path C:\Users\AninMainPC\Desktop\auto-r05\auto_r05.log -Pattern 'using "' | Select-Object -Last 1
-```
-
-(ไม่มี log นี้: ใช้ `py -0p` หรือ `where.exe python` · ใน PowerShell ต้องพิมพ์ `where.exe` ไม่ใช่ `where`)
-
-ใส่ path ที่เห็นลงตัวแปร `$py` (ปิดหน้าต่าง PowerShell แล้วต้องตั้งใหม่) แล้วติดตั้ง:
+Python บนเครื่องนี้ติดตั้งแบบเฉพาะผู้ใช้ (`...\AppData\Local\Programs\Python\Python313`) คำสั่ง `py` ชี้ตัวนี้ (ดูด้วย `py -0p`)
 
 ```powershell
-$py = "C:\...\python.exe"
 cd C:\Users\AninMainPC\Automation\stock-agent\agent
-& $py -m pip install -r requirements.txt
-& $py -c "import pyodbc; print(pyodbc.version, pyodbc.drivers())"
+py -m pip install -r requirements.txt
+py -c "import pyodbc; print(pyodbc.version, pyodbc.drivers())"
 ```
 
 บรรทัดสุดท้ายต้องเห็น `ODBC Driver 17 for SQL Server` ในรายการ
@@ -60,28 +53,38 @@ cd C:\Users\AninMainPC\Automation\stock-agent\agent
 ### 5. ตรวจ
 
 ```powershell
-& $py .\stock_agent.py check
-& $py .\stock_agent.py notify-test
+py .\stock_agent.py check
+py .\stock_agent.py notify-test
 ```
 
 `check` ต้องจบด้วย `ผลตรวจ: ผ่านทั้งหมด` (อ่านทุกตารางได้ และ **เขียนไม่ได้**) · `notify-test` ต้องมีข้อความเข้าแชท
 
-## ช่วงทดลอง: เทียบผลก่อนใช้จริง
-
-ลองเองครั้งแรก (หลัง BOT05106 export CSV ของวันนี้แล้ว ราว 07:55):
+แล้วลองผ่าน `.bat` (ตัวที่ Task จะเรียก) เพื่อยืนยันว่าหา Python เจอ · ผลไม่ขึ้นจอ ต้องดูใน log:
 
 ```powershell
-& $py .\stock_agent.py r05 --compare
+.\run_stock_agent.bat check
+Get-Content .\stock_agent.log -Tail 20 -Encoding UTF8
+```
+
+ต้องเห็น `using "C:\Users\AninMainPC\AppData\Local\Programs\Python\Python313\python.exe"` และ `ผลตรวจ: ผ่านทั้งหมด`
+
+## ช่วงทดลอง: เทียบผลก่อนใช้จริง
+
+CSV ของ ProMaxx ที่ใช้เทียบคือ `Desktop\run-upload-stock\R05.106.CSV` ที่ `BOT05106` export ราว 07:55
+ลองเองครั้งแรกหลังเวลานั้น:
+
+```powershell
+py .\stock_agent.py r05 --compare
 ```
 
 คำสั่งนี้ **ไม่เขียน Firestore** · ส่งผลเข้า Telegram และเขียนรายละเอียดที่ `out\compare-*.txt`
 
-ตั้งให้เทียบทุกวัน 09:15 (หลัง Task `AutoR05Import` 09:00):
+ตั้งให้เทียบทุกวัน 08:15 (หลัง `BOT05106`):
 
 ```powershell
 $Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
 $A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r05 --compare" -WorkingDirectory $Root
-$T = New-ScheduledTaskTrigger -Daily -At "09:15"
+$T = New-ScheduledTaskTrigger -Daily -At "08:15"
 $S = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
        -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 20)
 Register-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T -Settings $S `
@@ -91,24 +94,22 @@ Register-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T -Setting
 **เกณฑ์ผ่าน:** ✅ `ตรงกันทุกบาร์โค้ด` ติดกัน 3 วัน · ถ้าขึ้น ⚠️ ให้เปิดไฟล์ `out\compare-*.txt`
 ความต่างที่ปกติได้คือมีคนแก้สินค้าใน ProMaxx หลังเวลาของไฟล์ CSV · ความต่างอื่นให้ส่งไฟล์นั้นมาตรวจ
 
-## สลับใช้จริง (หลังผ่านเกณฑ์)
+## สลับใช้จริง (ยังไม่พร้อม)
+
+บน BIGYAMAINPC มีตัวอื่นเขียน R05 ขึ้น Firestore อยู่แล้ว ราว 07:55 หลังไฟล์ CSV ออกไม่กี่วินาที
+น่าจะเป็น `BOT05106` รุ่นที่ใหม่กว่าโค้ดบน GitHub (Task สั่ง `--hidden` ซึ่งใน repo `it-anin/botr05106` ไม่มี)
+ต้องรู้ก่อนว่าเป็นตัวไหน แล้วจึงกำหนดขั้นตอนสลับ ไม่งั้นจะมีสองตัวเขียนที่เดียวกัน
+
+ดู log ของบอท (อ่านอย่างเดียว):
 
 ```powershell
-$Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
-$A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r05" -WorkingDirectory $Root
-$T = New-ScheduledTaskTrigger -Daily -At "07:00"
-Set-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T
-Disable-ScheduledTask -TaskName "AutoR05Import"     # ปิด ไม่ลบ (ไว้ย้อนกลับ)
+$B = "C:\Users\AninMainPC\Automation\promaxx-bot"
+Get-ChildItem $B -File | Select-Object Name, LastWriteTime
+Select-String -Path "$B\logs\bot.log" -Pattern 'firestore','global_r05','อัปโหลด' -SimpleMatch |
+  Select-Object -Last 15 -ExpandProperty Line
 ```
 
-`BOT05106` ปล่อยรันต่อ (อัปข้อมูลให้อีกโปรเจกต์ และเป็น CSV สำรอง)
-
-**ย้อนกลับ:**
-
-```powershell
-Disable-ScheduledTask -TaskName "StockAgentR05"
-Enable-ScheduledTask -TaskName "AutoR05Import"
-```
+`BOT05106` ต้องรันต่อไม่ว่าจะสลับแบบไหน: export CSV สำรอง และอัป Supabase ให้โปรเจกต์ `anin_sale_support` (`--then-upload`)
 
 ## คำสั่งและ exit code
 

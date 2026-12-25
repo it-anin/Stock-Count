@@ -40,7 +40,7 @@ AGENT_DIR = Path(__file__).resolve().parent
 EXIT_OK, EXIT_ERROR, EXIT_CONFIG, EXIT_DB, EXIT_GUARD = 0, 1, 2, 3, 4
 R05_CSV_NAME = "R05.106.CSV"
 IMPORT_TIMEOUT_SECONDS = 600
-FALLBACK = "สำรอง: เมื่อ CSV ของวันนี้ออกแล้ว (~07:55) รัน run_auto_r05.bat เดิม หรืออัป R05.106 ผ่านเว็บใน Admin Mode"
+FALLBACK = "สำรอง: อัป R05.106.CSV ของวันนี้ผ่านเว็บใน Admin Mode (ไฟล์ออกราว 07:55)"
 
 IDENTITY_SQL = ("SELECT SUSER_SNAME() AS login_name, DB_NAME() AS db_name, "
                 "IS_SRVROLEMEMBER('sysadmin') AS is_sysadmin, IS_MEMBER('db_owner') AS is_owner")
@@ -216,11 +216,11 @@ def run_importer(cfg, dry_run):
 # ── เทียบกับ CSV ของ ProMaxx ─────────────────────────────────────────────────
 
 def find_promaxx_csv(folder):
-    """ไฟล์ R05.106 ล่าสุดที่ ProMaxx export ไว้ (กติกาชื่อเดียวกับ auto-r05)"""
+    """ไฟล์ R05.106 ล่าสุดที่ ProMaxx export ไว้ · ต้องมีเลข 106: โฟลเดอร์เดียวกันอาจมี R05.105 ของบอทอื่น"""
     if not folder.is_dir():
         return None
     files = [p for p in folder.iterdir()
-             if re.fullmatch(r"R05.*\.CSV", p.name, re.IGNORECASE) and ".part." not in p.name.lower()]
+             if re.fullmatch(r"R05\.?106.*\.CSV", p.name, re.IGNORECASE) and ".part." not in p.name.lower()]
     return max(files, key=lambda p: p.stat().st_mtime) if files else None
 
 
@@ -261,7 +261,7 @@ def compare_r05(cfg):
     target, _ = export_r05(cfg)
     real = find_promaxx_csv(cfg["promaxx_folder"])
     if real is None:
-        raise AgentError(EXIT_GUARD, f"ไม่พบไฟล์ R05*.CSV ของ ProMaxx ใน {cfg['promaxx_folder']}")
+        raise AgentError(EXIT_GUARD, f"ไม่พบไฟล์ R05.106*.CSV ของ ProMaxx ใน {cfg['promaxx_folder']}")
     mtime = datetime.fromtimestamp(real.stat().st_mtime)
     if mtime.date() != datetime.now().date():
         raise AgentError(EXIT_GUARD, f"{real.name} ของ ProMaxx ไม่ใช่ของวันนี้ "

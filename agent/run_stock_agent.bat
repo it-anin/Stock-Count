@@ -13,9 +13,12 @@ if exist "%LOG%" (
     move /y "%LOG%" "%LOG%.1" >nul
   )
 )
-REM --- locate Python: known install dirs, then PATH, then the py launcher ---
+REM --- locate Python: per-user install, all-users install, PATH, py launcher ---
 set "PYEXE="
 for %%C in (
+  "%LOCALAPPDATA%\Programs\Python\Python313\python.exe"
+  "%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+  "%LOCALAPPDATA%\Programs\Python\Python311\python.exe"
   "C:\Program Files\Python313\python.exe"
   "C:\Program Files\Python312\python.exe"
   "C:\Program Files\Python311\python.exe"
