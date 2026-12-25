@@ -607,7 +607,7 @@ test('ทางถอย/ขอบเขต: สวิตช์ปิด = เ�
   const textOn = await exportText(app.page);
   await app.page.evaluate(() => { ADJUST_DOC_ERP_CHECK = false; _refreshAdjCards(); renderAdjustDocTable(); });
   r = await read(app.page);
-  expect(r).toMatchObject({ card: null, bar: null, count: '10 รายการ · แก้จำนวน 2' });   // ตัวกรองที่ค้างไม่มีผล (ไม่มี "จากทั้งหมด")
+  expect(r).toMatchObject({ card: null, bar: null, count: '10 รายการ · แก้จำนวน 2 · ไม่ปรับสต็อก 2 (ท้ายตาราง)' });   // ตัวกรองที่ค้างไม่มีผล (ไม่มี "จากทั้งหมด") · A07/A08 แก้เป็น 0 อยู่ท้ายตาราง (ADJUST_DOC_ZERO_LAST)
   expect(r.head).toHaveLength(9);
   const n0 = await toastCount(app.page);
   const textOff = await exportText(app.page);

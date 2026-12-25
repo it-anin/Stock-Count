@@ -124,6 +124,46 @@ test.describe('ใบ 📦 — ประวัติปรับปรุงซ�
     await closeApp(A);
   });
 
+  // แถวที่แก้เป็น 0 อยู่ท้ายตาราง (25 ธ.ค. 2026 · ADJUST_DOC_ZERO_LAST) — เคส SRC: แถว 0 ค้างหน้า 1 จนกด Export Text ได้น้อยลงเรื่อยๆ · logic ล้วนอยู่ที่ specs/logic/adjust-doc-zero-last.spec.js
+  test('★ A พิมพ์ 0 สองแถวแรก (แถวไม่ขยับ) → ซิงก์ → B เปิดแล้วแถว 0 อยู่ท้ายตาราง กดซ้ำที่หน้า 1 ส่งครบทุกรายการ → A เปิดใหม่เหลือแต่แถว 0', async ({ browser }) => {
+    const A = await bootFreshCount(browser, { role: 'pharmacist', user: 'PharmA', mode: 'desktop' });
+    await seedItems(PROJECT_ID, 'SRC', A.epoch, SKUS.map((sku) => ({ sku, ...DIRECT })));
+    const B = await bootJoinCount(browser, { role: 'pharmacist', user: 'PharmB', mode: 'desktop', expectEpoch: A.epoch });
+    for (const m of [A, B]) await prep(m);
+
+    // A แก้ S-F01/S-F02 (ทั้งหน้า 1) เป็น 0 → แถวยังอยู่ที่เดิมบนเครื่อง A · ค่า 0 ขึ้น cloud
+    await openPopup(A.page);
+    expect(await tableSkus(A.page)).toEqual(ids(1, 2));
+    await A.page.evaluate(() => { setAdjDocQty('S-F01', '0'); setAdjDocQty('S-F02', '0'); return _flushDirtySkus(); });
+    expect(await tableSkus(A.page)).toEqual(ids(1, 2));
+    for (const sku of ids(1, 2)) await waitForDoc(PROJECT_ID, `stock_sessions/SRC/items/${sku}`, (d) => d && d.adjQty === 0);
+
+    // B ได้ค่า 0 ผ่าน listener → เปิดป็อปอัพ: หน้า 1 เป็นรายการที่ต้องส่ง · แถว 0 อยู่ท้ายตาราง
+    await B.page.waitForFunction(() => ['S-F01', 'S-F02'].every((s) => state.scanData.get(s)?.adjQty === 0), null, { timeout: 20000, polling: 100 });
+    await openPopup(B.page);
+    expect(await tableSkus(B.page)).toEqual(ids(3, 4));
+    expect(await B.page.evaluate(() => _adjustDocViewRows('ords').rows.map((r) => [r.sku, r.qty]))).toEqual([['S-F03', 2], ['S-F04', 2], ['S-F05', 2], ['S-F01', 0], ['S-F02', 0]]);
+
+    // B กด Export Text ที่หน้า 1 ซ้ำ ไม่เปลี่ยนหน้า → ครบทุกรายการ · แถว 0 ไม่ลงไฟล์/ไม่ลงประวัติ · ครั้งที่สามไม่มีอะไรให้ส่ง
+    await doExport(B.page, 'ORDSZ001');
+    expect(await tableSkus(B.page)).toEqual(['S-F05', 'S-F01']);
+    await doExport(B.page, 'ORDSZ002');
+    await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist', (d) => d && JSON.parse(d.entries_json).length === 2);
+    expect((await histDoc()).entries.map((e) => e[3])).toEqual([ids(3, 4), ['S-F05']]);
+    expect(await B.page.evaluate(async () => Promise.all(window.__exports.map(async (b) => (await b.text()).trim().split('\r\n').map((l) => l.split('\t')[0]))))).toEqual([ids(3, 4), ['S-F05']]);
+    await B.page.evaluate(() => document.getElementById('adjExportTextBtn').click());
+    expect(await B.page.evaluate(() => [document.getElementById('adjDocNoModal').style.display, window.__downloads.length])).toEqual(['none', 2]);
+    expect(await tableSkus(B.page)).toEqual(ids(1, 2));                                                // เหลือแต่แถว 0 ให้คืนค่าได้
+
+    // A เปิดป็อปอัพใหม่ → เห็นตรงกัน
+    await openPopup(A.page);
+    await A.page.waitForFunction(() => _adjHistEntries().length === 2, null, { timeout: 20000, polling: 100 });
+    expect(await tableSkus(A.page)).toEqual(ids(1, 2));
+
+    await closeApp(B);
+    await closeApp(A);
+  });
+
   test('📥 A นำเข้าประวัติ Report → cloud → B เห็น 📥 Report · ไม่ซ่อนแถวบนใบ · สองเครื่องนำเข้าคนละไฟล์พร้อมกันไม่หาย · รอบนับใหม่ไม่ใช้ผลเก่า', async ({ browser }) => {
     const A = await bootFreshCount(browser, { role: 'pharmacist', user: 'PharmA', mode: 'desktop' });
     await seedItems(PROJECT_ID, 'SRC', A.epoch, SKUS.map((sku) => ({ sku, ...DIRECT })));
