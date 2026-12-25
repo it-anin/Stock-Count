@@ -10390,6 +10390,13 @@ let _adjDocPage=1;
 //   ป้ายปุ่ม · ชื่อไฟล์ (_p<หน้า>) · toast บอกหน้า/ช่วงแถวเสมอ (ไม่ให้ไฟล์ไม่ครบแบบเงียบ) · มีหน้าเดียว = ข้อความ/ชื่อไฟล์เดิมทุกตัวอักษร
 //   Export Excel ไม่เปลี่ยน = ทุกแถวของแท็บ · false = Export Text ทุกแถวของแท็บเหมือนเดิม (ทางถอย — เทสสลับได้)
 let ADJUST_DOC_EXPORT_TEXT_BY_PAGE=true;
+// แถวที่แก้จำนวนเป็น 0 (ไม่ลงไฟล์) อยู่ "ท้ายตาราง" ของแท็บ (25 ธ.ค. 2026 · ผู้ใช้เลือก — เคส SRC: กด Export Text ครั้งแรกได้ 7 ครั้งที่สองได้ 3)
+//   ต้นเหตุ: ส่งออกทีละหน้า · แถวที่ส่งแล้วย้ายไป 🗂️ แต่แถว 0 ไม่ถูกส่งจึงค้างหน้า 1 สะสมทุกครั้งที่กด จนไม่เหลือที่ให้รายการจริง ("ไม่มีรายการให้ Export" ทั้งที่ยังเหลืออีกมาก)
+//   ลำดับถูก "ตรึง" ไว้ใน _adjTail — จัดใหม่ (_adjResortRows) เฉพาะตอน เปิดป็อปอัพ · สลับแท็บ/ตัวกรอง Report · ส่งออกสำเร็จ · กด Export Text ที่หน้าซึ่งมีแต่แถว 0
+//   ⛔ ห้ามจัดใหม่ตอนพิมพ์จำนวน/คืนค่า/เปลี่ยนหน้า: แถวถัดไปเลื่อนมาแทนใต้เมาส์ → พิมพ์จำนวนลงผิดสินค้า · เปลี่ยนหน้าแล้วข้ามรายการที่เลื่อนขึ้นโดยไม่มีใครเห็น
+//   เปลี่ยนแค่ "ลำดับ" — จำนวนแถว · ไฟล์ Excel · ปุ่มนับ · ประวัติ เท่าเดิม · false = ลำดับเดิมทุกจุด (ทางถอย — เทสสลับได้)
+let ADJUST_DOC_ZERO_LAST=true;
+let _adjTail=new Set();   // SKU ที่เป็น 0 ณ การจัดลำดับครั้งล่าสุด (ทั้งสองแท็บ) — อยู่ท้ายตารางจนกว่าจะจัดใหม่
 // 🗂️ ประวัติปรับปรุง (7 ต.ค. 2026 · ผู้ใช้สั่ง) — ปุ่ม Header ของ 📦 + Export Text ต้องกรอก "เลขที่เอกสาร" ก่อนดาวน์โหลด
 //   กรอกแล้ว: แถวที่อยู่ในไฟล์ "ย้ายไปประวัติ" และหายจากตาราง 📦 (ซ่อนด้วยคีย์ dir|sku|base — ไม่แตะ scanData/items) · เก็บที่ stock_sessions/{branch}_adjhist ผูก countResetAt
 //   atomic: เขียน cloud ไม่ผ่าน = ไม่ดาวน์โหลด ไม่ล้างตาราง · หลักฐานเปลี่ยน (ผลต่าง/ทิศ) แถวโผล่กลับเอง · ↩ คืนรายการ = ลบเอกสารนั้นออกจากประวัติ
@@ -10888,10 +10895,22 @@ function _adjErpEval(rows,dir){
 }
 function _adjErpGroup(s){return s==='none'?'none':s==='done'?'done':(s==='partial'||s==='over'||s==='opposite')?'issue':'';}
 function _adjErpInFilter(e,f){return f==='all'||(!!e&&_adjErpGroup(e.state)===f);}
+// จัดลำดับแถวใหม่ — จำว่า SKU ไหนเป็น 0 ตอนนี้ · เรียกเฉพาะ: openAdjustDocPopup · setAdjDocFilter · setAdjErpFilter · confirmAdjDocNo (สำเร็จ) · onAdjExportTextClick (หน้ามีแต่แถว 0) (ดู ADJUST_DOC_ZERO_LAST)
+function _adjResortRows(){
+  _adjTail=new Set();
+  if(!ADJUST_DOC_ZERO_LAST)return;
+  for(const dir of ['ords','irps'])for(const r of _buildAdjustDocRows(dir))if(r.qty===0)_adjTail.add(r.sku);
+}
+function _adjOrderRows(rows){
+  if(!ADJUST_DOC_ZERO_LAST||!_adjTail.size)return rows;
+  const head=[],tail=[];
+  for(const r of rows)(_adjTail.has(r.sku)?tail:head).push(r);
+  return head.concat(tail);
+}
 // ⛔ ประตูเดียวของ "แถวที่ผู้ใช้เลือกดู/ส่งออก" — ตาราง · แบ่งหน้า · Export Text · Export Excel ต้องใช้ตัวนี้ทั้งหมด (ห้ามกรองซ้ำที่อื่น)
-//   ตัวกรอง ERP มีผลเฉพาะเมื่อแท็บนั้นมีไฟล์ (ไม่มี = "ทั้งหมด" เหมือนเดิม) · all = ทุกแถวของแท็บ (ชิป/ยอดรวมนับจากชุดนี้)
+//   ตัวกรอง ERP มีผลเฉพาะเมื่อแท็บนั้นมีไฟล์ (ไม่มี = "ทั้งหมด" เหมือนเดิม) · all = ทุกแถวของแท็บ (ชิป/ยอดรวมนับจากชุดนี้) · แถว 0 อยู่ท้าย (_adjOrderRows)
 function _adjustDocViewRows(dir){
-  const all=_buildAdjustDocRows(dir);
+  const all=_adjOrderRows(_buildAdjustDocRows(dir));
   const ev=_adjErpEval(all,dir);
   const covered=_adjErpCovered(ADJ_ERP_DIR_TYPE[dir]);
   const filter=covered?_adjErpFilter:'all';
@@ -10908,9 +10927,11 @@ function _adjustDocPageView(rows){
 function _updateAdjExportTextBtn(pgn,total){
   const b=document.getElementById('adjExportTextBtn');if(!b)return;
   const paged=ADJUST_DOC_EXPORT_TEXT_BY_PAGE&&pgn.pages>1;
+  // มีประวัติ: แถวที่ส่งแล้วหายไป รายการถัดไปเลื่อนขึ้นมาแทน → เปลี่ยนหน้าแล้วจะข้ามรายการ ต้องบอกให้กดซ้ำที่หน้าเดิม
+  const next=_adjHistEnabled()?'ส่งออกแล้วรายการถัดไปเลื่อนขึ้นมาแทน กดซ้ำที่หน้าเดิมได้เลย':'เปลี่ยนหน้าแล้วกดอีกครั้งเพื่อ Export หน้าถัดไป';
   b.textContent=paged?`⬇️ Export Text · หน้า ${pgn.page}/${pgn.pages}`:'⬇️ Export Text';
   b.title=paged
-    ?`Export เฉพาะรายการในหน้าที่เห็น (หน้า ${pgn.page}/${pgn.pages} · แถวที่ ${pgn.start+1}–${Math.min(pgn.start+pgn.size,total)} จาก ${total}) — เปลี่ยนหน้าแล้วกดอีกครั้งเพื่อ Export หน้าถัดไป · 📊 Export Excel ส่งออกทุกรายการ`
+    ?`Export เฉพาะรายการในหน้าที่เห็น (หน้า ${pgn.page}/${pgn.pages} · แถวที่ ${pgn.start+1}–${Math.min(pgn.start+pgn.size,total)} จาก ${total}) — ${next} · 📊 Export Excel ส่งออกทุกรายการ`
     :'Export ทุกรายการของแท็บนี้';
 }
 function _adjErpStateText(e){
@@ -11059,6 +11080,7 @@ function exportAdjErpOutsideExcel(){
 }
 function setAdjErpFilter(f){
   _adjErpFilter=ADJ_ERP_FILTER_LABEL[f]?f:'all';_adjDocPage=1;
+  _adjResortRows();
   renderAdjustDocTable(true);
   const body=document.querySelector('#adjustDocPopupCard .stock-popup-body');
   if(body)body.scrollTop=0;
@@ -12024,7 +12046,8 @@ function renderAdjustDocTable(force){
   _renderAdjErpBar(vr);   // วาดก่อน early-return — ตัวกรองที่ไม่เหลือแถวต้องยังมีชิปให้กดกลับ
   const rows=vr.rows;
   const nEdit=rows.filter(r=>r.edited).length;
-  if(rc)rc.textContent=`${rows.length} รายการ`+(vr.filter!=='all'?` (จากทั้งหมด ${vr.all.length})`:'')+(nEdit?` · แก้จำนวน ${nEdit}`:'');   // ยอดรวมของแท็บ/ตัวกรอง (ไม่ใช่เฉพาะหน้านี้)
+  const nTail=ADJUST_DOC_ZERO_LAST?rows.filter(r=>r.qty===0&&_adjTail.has(r.sku)).length:0;   // แถว 0 ที่ถูกย้ายไปท้ายแล้ว — บอกไว้ให้หาเจอ (ที่เพิ่งพิมพ์ยังอยู่ที่เดิม ไม่นับ)
+  if(rc)rc.textContent=`${rows.length} รายการ`+(vr.filter!=='all'?` (จากทั้งหมด ${vr.all.length})`:'')+(nEdit?` · แก้จำนวน ${nEdit}`:'')+(nTail?` · ไม่ปรับสต็อก ${nTail} (ท้ายตาราง)`:'');   // ยอดรวมของแท็บ/ตัวกรอง (ไม่ใช่เฉพาะหน้านี้)
   // แบ่งหน้า (ดู _paginate/_adjustDocPageView) — ตัดเฉพาะแถวที่ "วาด" · rows ทั้งชุดยังใช้นับยอด (บรรทัดบน) · Export Excel อ่านทุกแถวเอง · Export Text อ่านหน้าเดียวกับตารางผ่าน _adjustDocPageView
   const {pgn,view}=_adjustDocPageView(rows);
   _adjDocPage=pgn.page;
@@ -12113,6 +12136,7 @@ function _adjEditNote(all){
 }
 function setAdjDocFilter(f,btn){
   _adjDocFilter=f;_adjDocPage=1;   // สลับ ORDS↔IRPS = เริ่มหน้าแรกของแท็บใหม่ (ไม่จำหน้าเดิม)
+  _adjResortRows();
   document.querySelectorAll('#adjustDocPopupOverlay .popup-filter').forEach(b=>b.classList.remove('active'));
   if(btn)btn.classList.add('active');
   renderAdjustDocTable();
@@ -12132,6 +12156,7 @@ async function openAdjustDocPopup(){
   const btn=document.getElementById('adjBtnOrds');
   if(btn){document.querySelectorAll('#adjustDocPopupOverlay .popup-filter').forEach(b=>b.classList.remove('active'));btn.classList.add('active');}
   _openModal('adjustDocPopupOverlay','adjustDocPopupCard');
+  _adjResortRows();
   renderAdjustDocTable();
   _refreshAdjCards(); // สะท้อนสถานะการ์ดแนบไฟล์ตาม local ปัจจุบัน (กันการ์ดค้างจากรอบก่อน/หลัง logout)
   _loadAdjErpFromCloud();   // ผลตรวจกับ ERP ที่แนบไว้ ({branch}_adjerp) — ไม่รอ · มาแล้ววาดใหม่เอง
@@ -12434,7 +12459,13 @@ function onAdjExportTextClick(){
   const modal=document.getElementById('adjDocNoModal');
   if(modal&&modal.style.display==='flex')return;
   const plan=_adjTextExportPlan();
-  if(!plan.rows.length){toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+plan.pageTag+_adjErpFilterNote(plan.vr)+_adjEditNote(plan.all),'warn');return;}
+  if(!plan.rows.length){
+    // หน้านี้มีแต่แถว 0 แต่แท็บยังมีของต้องส่ง (พิมพ์ 0 ครบทั้งหน้า · เปิดหน้าท้ายตารางอยู่) → ห้ามบอกว่า "ไม่มีรายการ" (เข้าใจผิดว่าส่งครบแล้ว)
+    // จัดลำดับใหม่ กลับหน้า 1 แล้วให้กดอีกครั้ง — ไม่ส่งออกให้เลย เพราะผู้ใช้ยังไม่เห็นแถวที่เลื่อนขึ้นมา
+    const left=ADJUST_DOC_ZERO_LAST?plan.vr.rows.filter(r=>r.qty>0).length:0;
+    if(left){_adjResortRows();setAdjDocPage(1);toast(`หน้านี้มีแต่แถวที่แก้เป็น 0 — ยังเหลือที่ต้องส่ง ${left} รายการ กด Export Text อีกครั้ง`,'warn');return;}
+    toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+plan.pageTag+_adjErpFilterNote(plan.vr)+_adjEditNote(plan.all),'warn');return;
+  }
   openAdjDocNoModal(plan);
 }
 function openAdjDocNoModal(plan){
@@ -12503,6 +12534,7 @@ async function confirmAdjDocNo(){
   closeAdjDocNoModal();
   const safeNo=v.no.replace(/[^A-Z0-9_.\-]/g,'_');
   _adjDownloadText(items.map(x=>x.t.line),`stockadj_${plan.dir}_${safeNo}_${_fileDateDMY()}.txt`);   // ชื่อไฟล์ใช้เลขที่เอกสารแทน _p<หน้า> (หลังล้างตาราง หน้าเดิมจะซ้ำ _p1 ทุกครั้ง)
+  _adjResortRows();          // แถวที่เพิ่งพิมพ์ 0 ย้ายไปท้ายตาราง — หน้านี้เต็มด้วยรายการถัดไปที่ต้องส่ง (กดซ้ำที่หน้าเดิมได้จนหมด)
   _adjHistRefreshUi(true);   // แถวที่ย้ายแล้วหายจากตาราง · ป้ายตัวเลขปุ่ม 📦 และปุ่มประวัติอัปเดต
   // ไม่บอกหน้า — แถวที่ส่งออกย้ายไป 🗂️ แล้ว เลขหน้าเดิมไม่ตรงตารางอีก (หน้า/ช่วงแถวโชว์ใน modal ก่อนกดแล้ว)
   toast(`Export ${plan.dir.toUpperCase()} ${plan.rows.length} รายการ → 🗂️ ${v.no}${_adjErpFilterNote(plan.vr)}${_adjEditNote(plan.all)}`,'success');
