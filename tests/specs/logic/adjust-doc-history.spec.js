@@ -399,21 +399,21 @@ test('คีย์ซ่อนแถว: ผลต่างเปลี่ยน
   expect(st.entries[0].rows.find((r) => r[0] === 'O004')).toEqual(['O004', 1, 2, null, '', '']);   // qty ที่ส่งจริง = 1 · base = ผลต่างจริง 2
   expect(lines(await lastText(app.page)).find((l) => l[0] === 'O004')).toEqual(['O004', '1']);
   expect(lines(await lastText(app.page)).some((l) => l[0] === 'O003')).toBe(false);
-  expect((await read(app.page)).skus).toEqual(['O003', ...ids('O', 21, 25)]);            // O003 ยังอยู่ (ไม่ได้ส่ง) · ที่เหลือเลื่อนมา
+  expect((await read(app.page)).skus).toEqual([...ids('O', 21, 25), 'O003']);            // O003 ยังอยู่ (ไม่ได้ส่ง) แต่ย้ายไปท้ายตาราง (ADJUST_DOC_ZERO_LAST) · ที่เหลือเลื่อนมา
 
   // ผลต่างเปลี่ยน (นับใหม่: 7 → ขาด 3) → คีย์ไม่ตรง → โผล่กลับเอง (งานที่เปลี่ยนไปแล้วต้องไม่ถูกซ่อน)
   await app.page.evaluate(() => { state.scanData.get('O001').effectiveQty = 7; renderAdjustDocTable(true); updateAdjustDocCount(); });
   const r1 = await read(app.page);
-  expect(r1.skus).toEqual(['O001', 'O003', ...ids('O', 21, 25)]);
+  expect(r1.skus).toEqual(['O001', ...ids('O', 21, 25), 'O003']);
   expect(r1.badge).toBe('9');                                                              // 27 รายการ − 18 ที่ส่งออกแล้ว (O001 หลุดคีย์ จึงกลับมานับ)
   // ทิศกลับ โดยขนาดเท่าเดิม (12 → เกิน 2 = base 2 เหมือนตอนส่ง ORDS) → ไม่อยู่ในแท็บ ORDS · ไปโผล่ในแท็บ IRPS (คีย์ต้องรวมทิศ ไม่งั้นถูกซ่อนผิด)
   await app.page.evaluate(() => { state.scanData.get('O001').effectiveQty = 12; renderAdjustDocTable(true); });
-  expect((await read(app.page)).skus).toEqual(['O003', ...ids('O', 21, 25)]);
+  expect((await read(app.page)).skus).toEqual([...ids('O', 21, 25), 'O003']);
   await app.page.evaluate(() => setAdjDocFilter('irps', document.getElementById('adjBtnIrps')));
   expect((await read(app.page)).skus).toEqual(['O001', 'I001', 'I002']);
   // กลับมาเท่าเดิม (ผลต่างตรงคีย์อีกครั้ง) → ซ่อนอีกครั้ง
   await app.page.evaluate(() => { state.scanData.get('O001').effectiveQty = 8; setAdjDocFilter('ords', document.getElementById('adjBtnOrds')); });
-  expect((await read(app.page)).skus).toEqual(['O003', ...ids('O', 21, 25)]);
+  expect((await read(app.page)).skus).toEqual([...ids('O', 21, 25), 'O003']);
   await closeApp(app);
 });
 
