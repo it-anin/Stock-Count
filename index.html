@@ -11437,7 +11437,7 @@ function _stockValidateEnabled(){return STOCK_VALIDATE&&_adjErpEnabled()&&!_isPd
 function _svSigned(v){return v>0?'+'+v:String(v);}   // 0 → "0" · ลบ → "-3" · บวก → "+2"
 function _svColor(v){return v>0?'var(--green)':v<0?'var(--red)':'var(--text3)';}
 // หน่วยตามแอป (16 ต.ค. 2026 · ผู้ใช้สั่ง) = ชื่อหน่วยเล็กสุดของ SKU จาก R05.106 (บาร์โค้ดตัวคูณ 1 → state.skuDirectMap)
-//   ชุดเดียวกับ 📊 ประวัติการนับ (แท็บ Stock Adj) · รายงานผลการนับ · Export Stock Adj และเป็น fallback ของคอลัมน์หน่วยใน 📦
+//   ชุดเดียวกับ 📊 ประวัติการนับ (แท็บ Stock Adj) · รายงานผลการนับ · Export Stock Adj และเป็น fallback ของคอลัมน์หน่วยใน 📦 · 🗂️ ประวัติปรับปรุง เรียกตัวนี้ด้วย
 //   ตัวเลขทุกช่องของตารางนี้ (ยอดระบบ/ยอดนับ/BASEQUANTITY ของ ORDS-IRPS) เป็นหน่วยเล็กสุดอยู่แล้ว จึงใช้ชื่อหน่วยเดียวกันทั้งแถว
 //   ⛔ ห้ามใช้ _priceMap (R05.105 — โหลดเฉพาะตอนเปิด 📦 หน่วยของ SKU เดียวกันจะต่างกันตามว่าเปิด 📦 มาก่อนหรือไม่)
 //   ⛔ ห้ามใช้หน่วยของบาร์โค้ดที่สแกน (barcodes[0] / แถว RESULT — อาจเป็นกล่อง/แผง ไม่ตรงกับหน่วยของตัวเลขในตาราง)
@@ -12656,13 +12656,16 @@ function renderAdjHistTable(){
       +`<td style="text-align:center;"><span style="display:inline-block;padding:2px 10px;border-radius:10px;font-size:0.72rem;font-weight:700;white-space:nowrap;color:${st.color};background:${st.bg};">${st.text}</span></td>`
       +`<td style="text-align:right;">${undo}</td></tr>`;
     if(open){
+      // หน่วย (26 ธ.ค. 2026 · ผู้ใช้สั่ง — ไว้เทียบกับช่องหน่วยของใบใน ProMaxx): "จำนวน" เป็นหน่วยเล็กสุดทุกใบ รวมใบเก่าที่ส่งด้วย SKU และใบนำเข้า (BASEQUANTITY) จึงใช้ _svUnit
+      //   ไม่เก็บลง Firestore — ดึงตอนแสดงเหมือนชื่อสินค้า ใบที่ส่งไปก่อนหน้านี้จึงมีหน่วยให้เทียบด้วย
       const items=e.rows.map((r,i)=>{
         const name=state.skuMap.get(r[0])?.productName||'';
         const price=r[3]!=null&&r[3]!==''&&Number.isFinite(Number(r[3]))?_fmtMoney(r[3]):'—';
         return `<tr><td style="color:var(--text3);">${i+1}</td><td style="font-family:'Inter',sans-serif;color:var(--accent);font-weight:700;">${esc(r[0])}${r[6]?`<div title="บาร์โค้ดที่ส่งในไฟล์ (หน่วยเล็กสุด)" style="font-size:0.66rem;font-weight:400;color:var(--text3);white-space:nowrap;">${esc(r[6])}</div>`:''}</td><td class="ptd-name">${esc(name)}</td>`
+          +`<td style="text-align:center;color:var(--text2);">${esc(_svUnit(r[0])||'—')}</td>`
           +`<td style="text-align:center;font-weight:700;color:${dirCol};">${esc(r[1])}</td><td style="text-align:center;">${esc(r[4]||'—')}</td><td style="text-align:center;">${esc(r[5]||'—')}</td><td style="text-align:right;">${price}</td></tr>`;
       }).join('');
-      html+=`<tr><td colspan="7" style="padding:0 14px 12px;background:var(--surface2);cursor:default;"><table class="ptable"><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th style="text-align:center;">จำนวน</th><th style="text-align:center;">LOT</th><th style="text-align:center;">EXP</th><th style="text-align:right;">ราคา</th></tr></thead><tbody>${items}</tbody></table></td></tr>`;
+      html+=`<tr><td colspan="7" style="padding:0 14px 12px;background:var(--surface2);cursor:default;"><table class="ptable"><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th style="text-align:center;" title="หน่วยเล็กสุดของสินค้า (หน่วยของช่องจำนวน) — ใช้เทียบกับใบใน ProMaxx">หน่วย</th><th style="text-align:center;">จำนวน</th><th style="text-align:center;">LOT</th><th style="text-align:center;">EXP</th><th style="text-align:right;">ราคา</th></tr></thead><tbody>${items}</tbody></table></td></tr>`;
     }
     return html;
   }).join('');
