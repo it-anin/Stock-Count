@@ -17,6 +17,7 @@
 //  13. ★ ขั้นตอน Export Text ไม่มีเลข "หน้า x/y" (25 ธ.ค. 2026 · ผู้ใช้สั่ง): ป้ายปุ่ม · คำอธิบายปุ่ม · หน้าต่างเลขที่เอกสาร · ข้อความตอนส่งครบ — ปิดประวัติ = มีเลขหน้าเหมือนเดิม
 //  12. ทางถอย: สวิตช์ปิด = ไม่มีปุ่ม/modal · Export Text ชื่อไฟล์เดิม (_p1) · แถวที่เคยส่งออกโผล่กลับ · exportAdjustDocText() เรียกตรง = เหมือนเดิมทุกไบต์ (เทส 📦 เดิมพึ่งพา)
 const { test, expect, bootBare, closeApp } = require('../../lib/hooks');
+const { skuOf } = require('../../lib/export-text');
 
 const T = '2026-09-20 09:00:00';
 const EPOCH = '2026-09-20T00:00:00.000Z';
@@ -107,7 +108,7 @@ const store = (page, key = 'stock_sessions/SRC_adjhist') => page.evaluate((k) =>
 const files = (page) => page.evaluate(() => window.__downloads.slice());
 const lastText = (page) => page.evaluate(() => window.__exports.length ? window.__exports[window.__exports.length - 1].text() : null);
 const toasts = (page) => page.evaluate(() => window.__toasts.slice());
-const lines = (text) => text.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2));
+const lines = (text) => text.trim().split('\r\n').map((l) => l.split('\t')).map(([code, qty]) => [skuOf(code), qty]);   // [[sku, จำนวน], …] ของไฟล์ (คอลัมน์แรกในไฟล์เป็นบาร์โค้ด)
 const FILE = (no, dir = 'ords') => new RegExp(`^stockadj_${dir}_${no}_\\d{2}-\\d{2}-\\d{4}\\.txt$`);
 
 test('ค่าเริ่มต้นที่ส่งมอบ: ADJUST_DOC_HISTORY=true · เพดานประวัติ 800 KB (ปิดโดยไม่ตั้งใจ = ปุ่ม Export Text กลับไปเส้นทางเดิมเงียบๆ) · ปุ่ม/modal/ป็อปอัพมีครบใน DOM', async ({ browser }) => {
@@ -149,7 +150,7 @@ test('Export Text → กรอกเลขที่เอกสาร → ไ�
   expect(st.entries).toHaveLength(1);
   expect(st.entries[0]).toMatchObject({ no: 'ORDSBY001', dir: 'ords', by: 'Pharm' });
   expect(st.entries[0].rows).toHaveLength(20);
-  expect(st.entries[0].rows[0]).toEqual(['O001', 2, 2, null, '', '']);                  // [sku, qty, base, price, lot, exp] — ไม่มีราคา/LOT = null/ว่าง
+  expect(st.entries[0].rows[0]).toEqual(['O001', 2, 2, null, '', '', 'BO001']);         // [sku, qty, base, price, lot, exp, บาร์โค้ดที่ส่ง] — ไม่มีราคา/LOT = null/ว่าง
   expect(st.entries[0].rows.map((r) => r[0])).toEqual(ids('O', 1, 20));
   expect((await toasts(app.page)).some((t) => t === 'Export ORDS 20 รายการ → 🗂️ ORDSBY001')).toBe(true);
   // ไม่แตะ scanData/items: ไม่มีการ mark SKU ใดขึ้น Cloud · สถานะยังเป็น Stock Adj
@@ -316,7 +317,7 @@ test('ส่งออกต่อทีละหน้าจนตาราง�
   await exportWith(app.page, 'IRPSBY001');
   expect((await files(app.page))[3]).toMatch(FILE('IRPSBY001', 'irps'));
   expect((await store(app.page)).entries[3]).toMatchObject({ no: 'IRPSBY001', dir: 'irps' });
-  expect((await store(app.page)).entries[3].rows[0]).toEqual(['I001', 3, 3, null, '', '']);
+  expect((await store(app.page)).entries[3].rows[0]).toEqual(['I001', 3, 3, null, '', '', 'BI001']);
   expect((await read(app.page)).skus).toEqual(ids('I', 21, 25));
   await closeApp(app);
 });
@@ -449,7 +450,7 @@ test('คีย์ซ่อนแถว: ผลต่างเปลี่ยน
   const st = await store(app.page);
   // หน้า 1 = O001–O020 · O003 (qty 0) ไม่ลงไฟล์ → ไม่ลงประวัติ → ส่งจริง 19 แถว
   expect(st.entries[0].rows.map((r) => r[0])).toEqual([...ids('O', 1, 2), ...ids('O', 4, 20)]);
-  expect(st.entries[0].rows.find((r) => r[0] === 'O004')).toEqual(['O004', 1, 2, null, '', '']);   // qty ที่ส่งจริง = 1 · base = ผลต่างจริง 2
+  expect(st.entries[0].rows.find((r) => r[0] === 'O004')).toEqual(['O004', 1, 2, null, '', '', 'BO004']);   // qty ที่ส่งจริง = 1 · base = ผลต่างจริง 2
   expect(lines(await lastText(app.page)).find((l) => l[0] === 'O004')).toEqual(['O004', '1']);
   expect(lines(await lastText(app.page)).some((l) => l[0] === 'O003')).toBe(false);
   expect((await read(app.page)).skus).toEqual([...ids('O', 21, 25), 'O003']);            // O003 ยังอยู่ (ไม่ได้ส่ง) แต่ย้ายไปท้ายตาราง (ADJUST_DOC_ZERO_LAST) · ที่เหลือเลื่อนมา
@@ -497,13 +498,13 @@ test('ป็อปอัพ 🗂️ ประวัติ: รายการเ
   expect(l1.rows[0][2]).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
   expect(await app.page.evaluate(() => getComputedStyle(document.getElementById('adjHistPopupOverlay')).display)).toBe('flex');
 
-  // คลิกแถว = ขยาย: รายการที่แช่ไว้ตอน Export (ชื่อจาก skuMap · จำนวน · LOT · EXP · ราคา) — เปลี่ยน LOT/ราคาทีหลังไม่ทำให้ประวัติเปลี่ยน
+  // คลิกแถว = ขยาย: รายการที่แช่ไว้ตอน Export (ชื่อจาก skuMap · หน่วยจาก R05.106 · จำนวน · LOT · EXP · ราคา) — เปลี่ยน LOT/ราคาทีหลังไม่ทำให้ประวัติเปลี่ยน
   await app.page.evaluate(() => { document.querySelector('#adjHistBody > tr[data-no="ORDSBY001"]').click(); });
   await app.page.evaluate(() => { _lotSelected.set('O001', ''); _priceMap.set('O001', { unit: 'เม็ด', price: 99 }); renderAdjHistTable(); });
   const detail = await app.page.evaluate(() => [...document.querySelectorAll('#adjHistBody table tbody tr')].slice(0, 2).map((tr) => [...tr.children].map((td) => td.textContent.trim())));
   expect(detail).toEqual([
-    ['1', 'O001', 'สินค้า O001', '2', 'LOT-A', '31/12/2570', '12.50'],                    // EXP แปลงเป็น พ.ศ. ตามไฟล์ที่ส่งไป
-    ['2', 'O002', 'สินค้า O002', '2', '—', '—', '—'],
+    ['1', 'O001' + 'BO001', 'สินค้า O001', 'เม็ด', '2', 'LOT-A', '31/12/2570', '12.50'],          // ใต้รหัส = บาร์โค้ดที่ส่งในไฟล์ · EXP แปลงเป็น พ.ศ. ตามไฟล์ที่ส่งไป
+    ['2', 'O002' + 'BO002', 'สินค้า O002', 'เม็ด', '2', '—', '—', '—'],
   ]);
   expect((await list()).rows[1][0]).toBe('▾ ORDSBY001');                                  // [0] = IRPSBY001 (ใหม่สุดอยู่บน) · [2] = แถวรายละเอียดที่ขยาย
   await app.page.evaluate(() => { document.querySelector('#adjHistBody > tr[data-no="ORDSBY001"]').click(); });   // ยุบ

@@ -17,6 +17,7 @@
 //  11. ★ ผู้ใช้เผลอกด ถัดไป › หลังส่งออกทุกครั้ง → ไม่มีรายการไหนตกหล่น (ระบบพากลับไปหน้าที่ยังค้างเอง)
 //  10. ★ หน้าที่เห็นมีแต่แถว 0 แต่แท็บยังมีรายการต้องส่ง → ห้ามบอกว่า "ไม่มีรายการให้ Export" (เข้าใจผิดว่าส่งครบ) — จัดใหม่ กลับหน้า 1 บอกจำนวนที่เหลือ และไม่ส่งออกให้เอง
 const { test, expect, bootBare, closeApp } = require('../../lib/hooks');
+const { skuOf } = require('../../lib/export-text');
 
 const EPOCH = '2026-09-20T00:00:00.000Z';
 const pad = (n) => String(n).padStart(3, '0');
@@ -84,15 +85,18 @@ const read = (page) => page.evaluate(() => {
   };
 });
 // กดปุ่ม ⬇️ Export Text จริง → กรอกเลขที่เอกสาร → ดาวน์โหลด · คืนรายการ SKU ในไฟล์ (null = ไม่มีไฟล์ออก)
-const exportDoc = (page, no) => page.evaluate(async (no) => {
-  const n = window.__exports.length;
-  document.getElementById('adjExportTextBtn').click();
-  if (document.getElementById('adjDocNoModal').style.display !== 'flex') return null;
-  document.getElementById('adjDocNoInput').value = no;
-  await confirmAdjDocNo();
-  if (window.__exports.length === n) return null;
-  return (await window.__exports[window.__exports.length - 1].text()).trim().split('\r\n').map((l) => l.split('\t')[0]);
-}, no);
+const exportDoc = async (page, no) => {
+  const codes = await page.evaluate(async (no) => {
+    const n = window.__exports.length;
+    document.getElementById('adjExportTextBtn').click();
+    if (document.getElementById('adjDocNoModal').style.display !== 'flex') return null;
+    document.getElementById('adjDocNoInput').value = no;
+    await confirmAdjDocNo();
+    if (window.__exports.length === n) return null;
+    return (await window.__exports[window.__exports.length - 1].text()).trim().split('\r\n').map((l) => l.split('\t')[0]);
+  }, no);
+  return codes && codes.map(skuOf);                                                        // ในไฟล์เป็นบาร์โค้ด
+};
 const lastToast = (page) => page.evaluate(() => window.__toasts[window.__toasts.length - 1] || '');
 
 test('ค่าที่ส่งมอบ: แถว 0 อยู่ท้ายตาราง = เปิด (ปิดโดยไม่ตั้งใจ = เคส SRC กลับมาเงียบๆ)', async ({ browser }) => {

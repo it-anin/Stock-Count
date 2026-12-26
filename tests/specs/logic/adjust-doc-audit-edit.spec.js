@@ -212,7 +212,7 @@ test('แก้จำนวน: Export ใช้ค่าที่แก้ · 0
 
   // Export Text: ค่าที่แก้ลงไฟล์ · ทิศไม่เปลี่ยน
   const text = await exportText(app.page);
-  expect(text.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2))).toEqual([['AU-SHORT', '2'], ['SA-DIRECT', '2']]);
+  expect(text.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2))).toEqual([['BAU-SHORT', '2'], ['BSA-DIRECT', '2']]);   // คอลัมน์แรก = บาร์โค้ดหน่วยเล็กสุด
   expect(await lastToast(app.page)).toContain('แก้จำนวน 1');
 
   // แก้เป็น 0 → แถวคงบนจอ (ให้คืนค่าได้) แต่ไม่ลงไฟล์ · toast บอกว่าข้ามกี่แถว
@@ -226,7 +226,7 @@ test('แก้จำนวน: Export ใช้ค่าที่แก้ · 0
   });
   expect(cap0).toBe('ไม่ปรับสต็อก · ↺ คืนค่าที่นับ');
   const text0 = await exportText(app.page);
-  expect(text0.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2))).toEqual([['AU-SHORT', '2']]);
+  expect(text0.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2))).toEqual([['BAU-SHORT', '2']]);
   expect(await lastToast(app.page)).toMatch(/แก้จำนวน 1.*ข้าม 1 \(แก้เป็น 0\)/);
 
   // Export Excel ใช้ประตูเดียวกัน (กรอง 0 · ค่าที่แก้)

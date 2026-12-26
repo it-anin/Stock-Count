@@ -150,7 +150,7 @@ test.describe('ใบ 📦 — ประวัติปรับปรุงซ�
     await doExport(B.page, 'ORDSZ002');
     await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist', (d) => d && JSON.parse(d.entries_json).length === 2);
     expect((await histDoc()).entries.map((e) => e[3])).toEqual([ids(3, 4), ['S-F05']]);
-    expect(await B.page.evaluate(async () => Promise.all(window.__exports.map(async (b) => (await b.text()).trim().split('\r\n').map((l) => l.split('\t')[0]))))).toEqual([ids(3, 4), ['S-F05']]);
+    expect(await B.page.evaluate(async () => Promise.all(window.__exports.map(async (b) => (await b.text()).trim().split('\r\n').map((l) => l.split('\t')[0]))))).toEqual([['B-F03', 'B-F04'], ['B-F05']]);   // คอลัมน์แรก = บาร์โค้ดหน่วยเล็กสุดจาก R05 ที่ seed ไว้
     await B.page.evaluate(() => document.getElementById('adjExportTextBtn').click());
     expect(await B.page.evaluate(() => [document.getElementById('adjDocNoModal').style.display, window.__downloads.length])).toEqual(['none', 2]);
     expect(await tableSkus(B.page)).toEqual(ids(1, 2));                                                // เหลือแต่แถว 0 ให้คืนค่าได้

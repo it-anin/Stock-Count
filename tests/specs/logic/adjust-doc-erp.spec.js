@@ -18,6 +18,7 @@
 //      · คำเตือน "เฉพาะเครื่องนี้"/หมายเหตุสิ่งที่ถูกตัดไม่หาย · ช่วงของไฟล์/ผู้แนบอยู่ใน tooltip
 // (ข้อมูลสังเคราะห์ทั้งหมด — ห้ามใช้ CSV จริง)
 const { test, expect, bootBare, closeApp } = require('../../lib/hooks');
+const { skuOf } = require('../../lib/export-text');
 const { MHDR, msheet, fromR16 } = require('../../lib/movement-report');
 
 const EPOCH = '2026-09-20T01:00:00.000Z';   // เริ่มรอบ = 20/09 (เวลาเครื่อง)
@@ -548,7 +549,7 @@ test('★ ตัวกรอง + แบ่งหน้า + Export: กรอ�
   n0 = await toastCount(app.page);
   const tNone2 = await exportText(app.page);
   const want = Array.from({ length: 25 }, (_, i) => 'O' + String(21 + i).padStart(3, '0'));
-  expect(tNone2.trim().split('\r\n').map((l) => l.split('\t')[0])).toEqual(want.slice(20));
+  expect(tNone2.trim().split('\r\n').map((l) => skuOf(l.split('\t')[0]))).toEqual(want.slice(20));
   expect(tNone2.trim().split('\r\n')[0]).toBe(textAll.trim().split('\r\n')[40]);   // บรรทัดเดียวกันทุกไบต์ — เปลี่ยนแค่ "แถวไหนถูกส่ง"
   const t2 = await lastToasts(app.page, n0);
   expect(t2.some((t) => t === 'success|Export ORDS 5 รายการ (Text) สำเร็จ · หน้า 2/2 · เฉพาะ ⬜ ยังไม่เข้า ProMaxx')).toBe(true);
@@ -556,7 +557,7 @@ test('★ ตัวกรอง + แบ่งหน้า + Export: กรอ�
   // หน้า 1 ของตัวกรอง = 20 แถวแรกของตัวกรอง (O021–O040) · ตัวกรองจัดหน้าเองหลังกรอง ไม่ใช่หน้าของแท็บ
   await app.page.evaluate(() => setAdjDocPage(1));
   const tNone1 = await exportText(app.page);
-  expect(tNone1.trim().split('\r\n').map((l) => l.split('\t')[0])).toEqual(want.slice(0, 20));
+  expect(tNone1.trim().split('\r\n').map((l) => skuOf(l.split('\t')[0]))).toEqual(want.slice(0, 20));
   expect(tNone1.trim().split('\r\n')[0]).toBe(textAll.trim().split('\r\n')[20]);
   // Excel = ทุกแถวของตัวกรอง (25) ไม่ผูกกับหน้า
   const sNone = await exportSheet(app.page, 'ORDS');
@@ -566,7 +567,7 @@ test('★ ตัวกรอง + แบ่งหน้า + Export: กรอ�
   await app.page.evaluate(() => setAdjErpFilter('issue'));
   n0 = await toastCount(app.page);
   const tIssue = await exportText(app.page);
-  expect(tIssue.trim().split('\r\n').map((l) => l.split('\t')[0])).toEqual(['O016', 'O017', 'O018', 'O019', 'O020']);
+  expect(tIssue.trim().split('\r\n').map((l) => skuOf(l.split('\t')[0]))).toEqual(['O016', 'O017', 'O018', 'O019', 'O020']);
   expect((await lastToasts(app.page, n0)).some((t) => t.startsWith('warn|⚠️ 5 รายการในไฟล์มีเอกสารปรับปรุงสินค้าแล้ว (บางส่วน 5)'))).toBe(true);
 
   // ตัวกรองไม่เหลือแถว → ชิปยังอยู่ให้กดกลับ · ข้อความชัด · colspan 10 · Export ไม่ออกไฟล์

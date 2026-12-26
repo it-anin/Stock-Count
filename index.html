@@ -10390,13 +10390,20 @@ let _adjDocPage=1;
 //   ป้ายปุ่ม · ชื่อไฟล์ (_p<หน้า>) · toast บอกหน้า/ช่วงแถวเสมอ (ไม่ให้ไฟล์ไม่ครบแบบเงียบ) · มีหน้าเดียว = ข้อความ/ชื่อไฟล์เดิมทุกตัวอักษร
 //   Export Excel ไม่เปลี่ยน = ทุกแถวของแท็บ · false = Export Text ทุกแถวของแท็บเหมือนเดิม (ทางถอย — เทสสลับได้)
 let ADJUST_DOC_EXPORT_TEXT_BY_PAGE=true;
+// 🏷️ คอลัมน์แรกของไฟล์ Text = "บาร์โค้ดหน่วยเล็กสุด" แทนรหัสสินค้า (26 ธ.ค. 2026 · ผู้ใช้สั่ง — ส่งด้วย SKU แล้ว ProMaxx เลือกหน่วยเอง: ปรับ 3 ขวดกลายเป็น 3 โหล)
+//   รหัสสินค้าไม่ได้บอกหน่วย (R05.106 มี SKU หลายหน่วยราว 1 ใน 3) · หลักฐานจริง: KKL IRPSBY005261100006 SKU 701153 ส่งออก 3 ซอง · ProMaxx บันทึก 30 (= แพค 10)
+//   จำนวนบนใบเป็นหน่วยเล็กสุดอยู่แล้ว จึงต้องคู่กับบาร์โค้ดตัวคูณ 1 เสมอ (_adjBaseBarcode) · คอลัมน์อื่นไม่เปลี่ยน (ราคา R05.105 ก็เป็นของหน่วยเล็กสุด)
+//   แถวที่ไม่มีบาร์โค้ดหน่วยเล็กสุด: ไม่ลงไฟล์ · ป้าย "ไม่มีบาร์โค้ด" บนแถว · อยู่ท้ายตาราง · toast บอกจำนวน (_adjRowSendable) ⛔ ห้ามถอยไปใช้ SKU แทน (= บั๊กเดิมแบบเงียบ)
+//   🗂️ ประวัติเก็บบาร์โค้ดที่ส่งจริงเป็นช่องที่ 7 ของแถว (เอกสารที่ส่งด้วย SKU ก่อนหน้านี้ไม่มีช่องนี้) · คีย์ซ่อนแถว/ตัวตรวจ R02.102 ยังใช้ SKU · Export Excel ไม่เปลี่ยน
+//   false = คอลัมน์แรกเป็น SKU เหมือนเดิมทุกไบต์ (ทางถอย — เทสสลับได้)
+let ADJUST_DOC_EXPORT_BARCODE=true;
 // แถวที่แก้จำนวนเป็น 0 (ไม่ลงไฟล์) อยู่ "ท้ายตาราง" ของแท็บ (25 ธ.ค. 2026 · ผู้ใช้เลือก — เคส SRC: กด Export Text ครั้งแรกได้ 7 ครั้งที่สองได้ 3)
 //   ต้นเหตุ: ส่งออกทีละหน้า · แถวที่ส่งแล้วย้ายไป 🗂️ แต่แถว 0 ไม่ถูกส่งจึงค้างหน้า 1 สะสมทุกครั้งที่กด จนไม่เหลือที่ให้รายการจริง ("ไม่มีรายการให้ Export" ทั้งที่ยังเหลืออีกมาก)
 //   ลำดับถูก "ตรึง" ไว้ใน _adjTail — จัดใหม่ (_adjResortRows) เฉพาะตอน เปิดป็อปอัพ · สลับแท็บ/ตัวกรอง Report · ส่งออกสำเร็จ · กด Export Text ที่หน้าซึ่งมีแต่แถว 0
 //   ⛔ ห้ามจัดใหม่ตอนพิมพ์จำนวน/คืนค่า/เปลี่ยนหน้า: แถวถัดไปเลื่อนมาแทนใต้เมาส์ → พิมพ์จำนวนลงผิดสินค้า · เปลี่ยนหน้าแล้วข้ามรายการที่เลื่อนขึ้นโดยไม่มีใครเห็น
 //   เปลี่ยนแค่ "ลำดับ" — จำนวนแถว · ไฟล์ Excel · ปุ่มนับ · ประวัติ เท่าเดิม · false = ลำดับเดิมทุกจุด (ทางถอย — เทสสลับได้)
 let ADJUST_DOC_ZERO_LAST=true;
-let _adjTail=new Set();   // SKU ที่เป็น 0 ณ การจัดลำดับครั้งล่าสุด (ทั้งสองแท็บ) — อยู่ท้ายตารางจนกว่าจะจัดใหม่
+let _adjTail=new Set();   // SKU ที่ไม่ลงไฟล์ (แก้เป็น 0 · ไม่มีบาร์โค้ดหน่วยเล็กสุด) ณ การจัดลำดับครั้งล่าสุด (ทั้งสองแท็บ) — อยู่ท้ายตารางจนกว่าจะจัดใหม่
 // 🗂️ ประวัติปรับปรุง (7 ต.ค. 2026 · ผู้ใช้สั่ง) — ปุ่ม Header ของ 📦 + Export Text ต้องกรอก "เลขที่เอกสาร" ก่อนดาวน์โหลด
 //   กรอกแล้ว: แถวที่อยู่ในไฟล์ "ย้ายไปประวัติ" และหายจากตาราง 📦 (ซ่อนด้วยคีย์ dir|sku|base — ไม่แตะ scanData/items) · เก็บที่ stock_sessions/{branch}_adjhist ผูก countResetAt
 //   atomic: เขียน cloud ไม่ผ่าน = ไม่ดาวน์โหลด ไม่ล้างตาราง · หลักฐานเปลี่ยน (ผลต่าง/ทิศ) แถวโผล่กลับเอง · ↩ คืนรายการ = ลบเอกสารนั้นออกจากประวัติ
@@ -10421,7 +10428,7 @@ const PROMAXX_HELPER_PROTO=1;
 let PROMAXX_HELPER_TIMEOUT_MS=180000;      // เปิดโปรแกรม+ล็อกอิน+คลิก ราว 30–90 วินาที
 let _adjPromaxxBusy=false;                   // กำลังสั่งตัวช่วย — กันกดซ้ำ
 const ADJ_HIST_MAX_KB=800;
-let _adjHist=null;           // doc ดิบของ {branch}_adjhist: {branch,countResetAt,entries:[{no,dir,at,by,rows:[[sku,qty,base,price,lot,exp]]}],updatedBy,updatedAt} · กรองรอบด้วย _adjHistCurrent ตอนใช้
+let _adjHist=null;           // doc ดิบของ {branch}_adjhist: {branch,countResetAt,entries:[{no,dir,at,by,rows:[[sku,qty,base,price,lot,exp,barcode?]]}],updatedBy,updatedAt} · กรองรอบด้วย _adjHistCurrent ตอนใช้
 let _adjHistLoadedFor=null;  // สาขาที่ _adjHist ถูกอ่าน/ตั้งค่าแล้ว (null = ยังไม่รู้) — การ์ด R02.102 ใช้แยก "ประวัติว่างจริง" ออกจาก "ยังไม่ได้อ่าน" (ไม่งั้นการ์ดกะพริบเป็นล็อกตอนเปิด 📦)
 let _adjHistReadToken=0;     // ผลอ่าน cloud ที่ถูกแซง (บันทึกใหม่/เปิดซ้ำ/logout) ถูกทิ้ง
 let _adjHistBusy=false;      // กำลังบันทึก (Export/คืนรายการ) — กันกดซ้ำ
@@ -10895,11 +10902,11 @@ function _adjErpEval(rows,dir){
 }
 function _adjErpGroup(s){return s==='none'?'none':s==='done'?'done':(s==='partial'||s==='over'||s==='opposite')?'issue':'';}
 function _adjErpInFilter(e,f){return f==='all'||(!!e&&_adjErpGroup(e.state)===f);}
-// จัดลำดับแถวใหม่ — จำว่า SKU ไหนเป็น 0 ตอนนี้ · เรียกเฉพาะ: openAdjustDocPopup · setAdjDocFilter · setAdjErpFilter · confirmAdjDocNo (สำเร็จ) · onAdjExportTextClick (หน้ามีแต่แถว 0) (ดู ADJUST_DOC_ZERO_LAST)
+// จัดลำดับแถวใหม่ — จำว่า SKU ไหนไม่ลงไฟล์ตอนนี้ (_adjRowSendable) · เรียกเฉพาะ: openAdjustDocPopup · setAdjDocFilter · setAdjErpFilter · confirmAdjDocNo (สำเร็จ) · onAdjExportTextClick (หน้ามีแต่แถว 0) (ดู ADJUST_DOC_ZERO_LAST)
 function _adjResortRows(){
   _adjTail=new Set();
   if(!ADJUST_DOC_ZERO_LAST)return;
-  for(const dir of ['ords','irps'])for(const r of _buildAdjustDocRows(dir))if(r.qty===0)_adjTail.add(r.sku);
+  for(const dir of ['ords','irps'])for(const r of _buildAdjustDocRows(dir))if(!_adjRowSendable(r))_adjTail.add(r.sku);
 }
 function _adjOrderRows(rows){
   if(!ADJUST_DOC_ZERO_LAST||!_adjTail.size)return rows;
@@ -11430,7 +11437,7 @@ function _stockValidateEnabled(){return STOCK_VALIDATE&&_adjErpEnabled()&&!_isPd
 function _svSigned(v){return v>0?'+'+v:String(v);}   // 0 → "0" · ลบ → "-3" · บวก → "+2"
 function _svColor(v){return v>0?'var(--green)':v<0?'var(--red)':'var(--text3)';}
 // หน่วยตามแอป (16 ต.ค. 2026 · ผู้ใช้สั่ง) = ชื่อหน่วยเล็กสุดของ SKU จาก R05.106 (บาร์โค้ดตัวคูณ 1 → state.skuDirectMap)
-//   ชุดเดียวกับ 📊 ประวัติการนับ (แท็บ Stock Adj) · รายงานผลการนับ · Export Stock Adj และเป็น fallback ของคอลัมน์หน่วยใน 📦
+//   ชุดเดียวกับ 📊 ประวัติการนับ (แท็บ Stock Adj) · รายงานผลการนับ · Export Stock Adj และเป็น fallback ของคอลัมน์หน่วยใน 📦 · 🗂️ ประวัติปรับปรุง เรียกตัวนี้ด้วย
 //   ตัวเลขทุกช่องของตารางนี้ (ยอดระบบ/ยอดนับ/BASEQUANTITY ของ ORDS-IRPS) เป็นหน่วยเล็กสุดอยู่แล้ว จึงใช้ชื่อหน่วยเดียวกันทั้งแถว
 //   ⛔ ห้ามใช้ _priceMap (R05.105 — โหลดเฉพาะตอนเปิด 📦 หน่วยของ SKU เดียวกันจะต่างกันตามว่าเปิด 📦 มาก่อนหรือไม่)
 //   ⛔ ห้ามใช้หน่วยของบาร์โค้ดที่สแกน (barcodes[0] / แถว RESULT — อาจเป็นกล่อง/แผง ไม่ตรงกับหน่วยของตัวเลขในตาราง)
@@ -12049,7 +12056,8 @@ function renderAdjustDocTable(force){
   const rows=vr.rows;
   const nEdit=rows.filter(r=>r.edited).length;
   const nTail=ADJUST_DOC_ZERO_LAST?rows.filter(r=>r.qty===0&&_adjTail.has(r.sku)).length:0;   // แถว 0 ที่ถูกย้ายไปท้ายแล้ว — บอกไว้ให้หาเจอ (ที่เพิ่งพิมพ์ยังอยู่ที่เดิม ไม่นับ)
-  if(rc)rc.textContent=`${rows.length} รายการ`+(vr.filter!=='all'?` (จากทั้งหมด ${vr.all.length})`:'')+(nEdit?` · แก้จำนวน ${nEdit}`:'')+(nTail?` · ไม่ปรับสต็อก ${nTail} (ท้ายตาราง)`:'');   // ยอดรวมของแท็บ/ตัวกรอง (ไม่ใช่เฉพาะหน้านี้)
+  const nNoBc=_adjNoBarcodeCount(rows);
+  if(rc)rc.textContent=`${rows.length} รายการ`+(vr.filter!=='all'?` (จากทั้งหมด ${vr.all.length})`:'')+(nEdit?` · แก้จำนวน ${nEdit}`:'')+(nTail?` · ไม่ปรับสต็อก ${nTail} (ท้ายตาราง)`:'')+(nNoBc?` · ไม่มีบาร์โค้ด ${nNoBc} (ไม่ลงไฟล์)`:'');   // ยอดรวมของแท็บ/ตัวกรอง (ไม่ใช่เฉพาะหน้านี้)
   // แบ่งหน้า (ดู _paginate/_adjustDocPageView) — ตัดเฉพาะแถวที่ "วาด" · rows ทั้งชุดยังใช้นับยอด (บรรทัดบน) · Export Excel อ่านทุกแถวเอง · Export Text อ่านหน้าเดียวกับตารางผ่าน _adjustDocPageView
   const {pgn,view}=_adjustDocPageView(rows);
   _adjDocPage=pgn.page;
@@ -12080,6 +12088,10 @@ function renderAdjustDocTable(force){
     // ทุกแถวบนตารางผ่านด่านความสด (_isAdjustRowFresh) หรือใช้เลขที่แช่ไว้ (Stock Adj ตรง · รอรีเช็ค) มาแล้ว จึงไม่ต้องมีธงเตือนรายแถว
     // รอรีเช็ค (audit) มีป้ายบอกว่ายังไม่มีผลรีเช็ค — ใบใช้ตัวเลขตอน Confirm ให้เภสัชตรวจก่อนส่ง
     const pendTag=r.pending?` <span title="รอรีเช็ค — ใบนี้ใช้ตัวเลขตอน Confirm · ยังไม่มีผลรีเช็ค" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:rgba(224,140,0,0.15);color:var(--yellow);white-space:nowrap;">รอรีเช็ค</span>`:'';
+    // บาร์โค้ดที่จะลงไฟล์ Text (ชี้เมาส์ที่รหัสสินค้า) · ไม่มี = ป้ายแดง เพราะแถวนี้ไม่ลงไฟล์ (ADJUST_DOC_EXPORT_BARCODE)
+    const bc=ADJUST_DOC_EXPORT_BARCODE?_adjBaseBarcode(r.sku):'';
+    const bcTitle=bc?` title="${_adjErpEsc(`บาร์โค้ดในไฟล์ Export Text: ${bc}${r.unit?' ('+r.unit+')':''}`)}"`:'';
+    const noBcTag=ADJUST_DOC_EXPORT_BARCODE&&!bc?` <span title="ไม่มีบาร์โค้ดหน่วยเล็กสุดใน R05.106 — ไม่ลงไฟล์ Export Text · คีย์ใน ProMaxx เอง หรือแจ้ง IT" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:8px;font-size:0.62rem;font-weight:700;background:rgba(217,48,37,0.12);color:var(--red);white-space:nowrap;">ไม่มีบาร์โค้ด</span>`:'';
     // จำนวน: เภสัช (สาขายา · Desktop) พิมพ์ทับได้ · คนอื่นเห็นค่าที่แก้พร้อมป้ายว่าไม่ใช่ค่าคำนวณ · 0 = แถวคงบนจอแต่ไม่ลงไฟล์ Export
     const zero=r.qty===0;
     const qtyNote=r.edited
@@ -12090,8 +12102,8 @@ function renderAdjustDocTable(force){
       :`<span style="${zero?'text-decoration:line-through;':''}">${r.qty}</span>${qtyNote}`;
     return`<tr>`
       +`<td style="color:var(--text3);font-size:0.75rem;">${start+i+1}</td>`
-      +`<td style="font-family:'Inter',sans-serif;font-size:0.72rem;color:var(--accent);font-weight:700;">${r.sku}</td>`
-      +`<td class="ptd-name">${r.name}${pendTag}</td>`
+      +`<td${bcTitle} style="font-family:'Inter',sans-serif;font-size:0.72rem;color:var(--accent);font-weight:700;">${r.sku}</td>`
+      +`<td class="ptd-name">${r.name}${pendTag}${noBcTag}</td>`
       +`<td style="text-align:center;font-size:0.8rem;color:var(--text2);">${unit||'—'}</td>`
       +`<td style="text-align:center;font-weight:700;color:${qtyColor};">${qtyCell}</td>`
       +`<td style="text-align:right;font-family:'Inter',sans-serif;font-size:0.8rem;color:${moneyColor};">${priceCell}</td>`
@@ -12176,7 +12188,8 @@ function closeAdjustDocPopup(){
   _closeModal('adjustDocPopupOverlay','adjustDocPopupCard',()=>document.getElementById('scanInput').focus());
 }
 function handleAdjustDocOverlayClick(e){if(e.target===document.getElementById('adjustDocPopupOverlay'))closeAdjustDocPopup();}
-// Export ไฟล์ Text ตาม tab ที่เลือก (ORDS/IRPS) "ทีละหน้าที่เห็นบนตาราง" (ADJUST_DOC_EXPORT_TEXT_BY_PAGE) — format: SKU \t จำนวน \t ราคา \t\t\t\t\t\t(6 TAB) LOT \t EXP
+// Export ไฟล์ Text ตาม tab ที่เลือก (ORDS/IRPS) "ทีละหน้าที่เห็นบนตาราง" (ADJUST_DOC_EXPORT_TEXT_BY_PAGE) — format: บาร์โค้ดหน่วยเล็กสุด \t จำนวน \t ราคา \t\t\t\t\t\t(6 TAB) LOT \t EXP
+// คอลัมน์แรก: ดู ADJUST_DOC_EXPORT_BARCODE (ปิด = รหัสสินค้าเหมือนเดิม) · จำนวน = หน่วยเล็กสุดเสมอ
 // ราคา = ยอดจาก R05.105 (raw ไม่ใส่ comma เพื่อให้ ERP import ได้), LOT = ค่าที่เลือกจาก dropdown (ว่างถ้ายังไม่เลือก)
 // EXP = ของ LOT ที่เลือก แปลงเป็น DD/MM/YYYY ปี พ.ศ. (_toBeDMY) — ว่างถ้ายังไม่เลือก LOT หรือแปลงวันที่ไม่ได้
 // แผนส่งออก Text ของ "หน้าที่เห็น" — ฟังก์ชันบริสุทธิ์ (ไม่ toast/ไม่ดาวน์โหลด/ไม่เขียนอะไร) · เส้นทางเดิม (exportAdjustDocText) กับเส้นทางประวัติ (confirmAdjDocNo) ใช้ร่วมกัน = เห็นอะไรส่งออกอย่างนั้น
@@ -12190,17 +12203,38 @@ function _adjTextExportPlan(){
   const all=paged?view:vr.rows;
   const pageNote=paged?` (แถวที่ ${pgn.start+1}–${pgn.start+view.length} จาก ${vr.rows.length})`:'';   // สรุปใน modal เลขที่เอกสาร — ไม่บอกเลขหน้า (ดู _updateAdjExportTextBtn)
   const pageTag=paged?` · หน้า ${pgn.page}/${pgn.pages}`:'';   // toast ของเส้นทางที่ไม่มีประวัติ (exportAdjustDocText) — ต้องเปลี่ยนหน้าเอง จึงบอกหน้า
-  const rows=all.filter(r=>r.qty>0);   // แก้เป็น 0 = ไม่ส่งแถวนั้น (ยังเห็นบนจอ — ดู _adjEditNote)
+  const rows=all.filter(_adjRowSendable);   // แก้เป็น 0 / ไม่มีบาร์โค้ดหน่วยเล็กสุด = ไม่ส่งแถวนั้น (ยังเห็นบนจอ — ดู _adjEditNote · _warnAdjNoBarcode)
   return {dir:_adjDocFilter,vr,pgn,paged,all,pageNote,pageTag,rows};
 }
-// ค่าของแถวเดียวในไฟล์ Text (ราคา/LOT/EXP) + บรรทัด — ไฟล์กับ 🗂️ ประวัติต้องเป็นตัวเลขชุดเดียวกัน (ห้ามคำนวณแยก)
+// บาร์โค้ดที่ลงไฟล์ Text ของ SKU = "หน่วยเล็กสุด" เท่านั้น (ตัวคูณ 1 ใน R05.106 — คู่กับจำนวนบนใบที่เป็นหน่วยเล็กสุด · ดู ADJUST_DOC_EXPORT_BARCODE)
+//   มีหลายตัว (บาร์โค้ดเก่า/ใหม่) → ตัวที่พนักงานสแกนจริง (sd.barcode) ถ้าตัวนั้นเป็นหน่วยเล็กสุด · ไม่งั้นตัวแรกของ R05.106 (skuDirectMap)
+//   ⛔ ห้ามใช้ sd.barcode โดยไม่เช็คตัวคูณ — ราว 1 ใน 5 รายการ บาร์โค้ดที่ยิงล่าสุดเป็นกล่อง/แพค (จำนวนหน่วยเล็ก + บาร์โค้ดโหล = ผิดหน่วยแบบเดิม)
+//   '' = ไม่มีบาร์โค้ดหน่วยเล็กสุด หรือ R05.106 ผูกบาร์โค้ดนั้นกับสินค้าอื่นด้วย (ส่งไป = ปรับผิดสินค้า)
+function _adjBaseBarcode(sku){
+  const scanned=state.scanData.get(sku)?.barcode;
+  const scannedIsBase=!!scanned&&(state.skuMap.get(sku)?.barcodes||[]).some(b=>b.barcode===scanned&&b.unitMultiplier===1);
+  const bc=scannedIsBase?scanned:(state.skuDirectMap?.get(sku)?.barcode||'');
+  const owner=bc?state.barcodeMap.get(bc):'';
+  return owner&&owner!==sku?'':bc;
+}
+// แถวที่ลงไฟล์ Text ได้ — ตัวตัดสินเดียวของ ไฟล์ · ลำดับท้ายตาราง (_adjResortRows) · จำนวนที่ยังเหลือ (onAdjExportTextClick) ⛔ ห้ามเช็ค qty>0 เองในที่พวกนี้
+function _adjRowSendable(r){return r.qty>0&&(!ADJUST_DOC_EXPORT_BARCODE||!!_adjBaseBarcode(r.sku));}
+// แถวที่ไม่ลงไฟล์เพราะไม่มีบาร์โค้ดหน่วยเล็กสุด (ไม่นับแถวที่แก้เป็น 0) — ยอดท้ายตารางกับคำเตือนตอน Export Text ใช้ตัวเดียวกัน · Excel ไม่เกี่ยว (มีแถวพวกนี้ครบ)
+function _adjNoBarcodeCount(list){return list.filter(r=>r.qty>0&&!_adjRowSendable(r)).length;}
+// toast แยก ไม่ต่อท้ายข้อความ Export — ข้อความนั้นเต็มความกว้างหน้าต่างครึ่งจอ (960px) อยู่แล้ว ต่อเพิ่ม = ถูกตัดหัวท้าย
+function _warnAdjNoBarcode(list){
+  const n=_adjNoBarcodeCount(list);
+  if(n)toast(`⚠️ ${n} รายการไม่ลงไฟล์ — ไม่มีบาร์โค้ดหน่วยเล็กสุดใน R05.106 (ยังอยู่ในตาราง)`,'warn',9000);
+}
+// ค่าของแถวเดียวในไฟล์ Text (บาร์โค้ด/ราคา/LOT/EXP) + บรรทัด — ไฟล์กับ 🗂️ ประวัติต้องเป็นค่าชุดเดียวกัน (ห้ามคำนวณแยก)
 function _adjTextRow(r){
+  const code=ADJUST_DOC_EXPORT_BARCODE?_adjBaseBarcode(r.sku):r.sku;   // แถวที่มาถึงตรงนี้ผ่าน _adjRowSendable แล้ว จึงไม่ว่าง
   const pr=_priceMap.get(r.sku);
   const price=pr&&pr.price!=null?pr.price:'';
   const selEntry=_adjSelectedEntry(r.sku);             // LOT ที่ไม่มีในข้อมูลชุดนี้ = ว่าง (จอก็ไม่ได้แสดง)
   const lot=selEntry?selEntry.lot:'';
   const exp=_toBeDMY((selEntry&&selEntry.exp)||'');
-  return {price,lot,exp,line:`${r.sku}\t${r.qty}\t${price}\t\t\t\t\t\t${lot}\t${exp}`}; // 1 TAB, 1 TAB, 6 TAB, 1 TAB
+  return {code,price,lot,exp,line:`${code}\t${r.qty}\t${price}\t\t\t\t\t\t${lot}\t${exp}`}; // 1 TAB, 1 TAB, 6 TAB, 1 TAB
 }
 function _adjDownloadText(lines,fileName){
   const text=lines.join('\r\n')+'\r\n'; // CRLF + ปิดท้ายด้วย newline สำหรับ import ฝั่ง Windows/ERP
@@ -12214,9 +12248,10 @@ function _adjDownloadText(lines,fileName){
 function exportAdjustDocText(){
   if(_adjExportBusy())return;
   const {dir,vr,pgn,paged,all,pageTag,rows}=_adjTextExportPlan();
-  if(!rows.length){toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+pageTag+_adjErpFilterNote(vr)+_adjEditNote(all),'warn');return;}
+  if(!rows.length){toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+pageTag+_adjErpFilterNote(vr)+_adjEditNote(all),'warn');_warnAdjNoBarcode(all);return;}
   _adjDownloadText(rows.map(r=>_adjTextRow(r).line),`stockadj_${dir}_${_fileDateDMY()}${paged?'_p'+pgn.page:''}.txt`);   // _p<หน้า> กันไฟล์หลายหน้าชื่อซ้ำ (เบราว์เซอร์จะต่อ (1) (2) จนแยกไม่ออก)
   toast(`Export ${dir.toUpperCase()} ${rows.length} รายการ (Text) สำเร็จ${pageTag}${_adjErpFilterNote(vr)}${_adjEditNote(all)}`,'success');
+  _warnAdjNoBarcode(all);
   _warnAdjustDocDropped();
   _warnAdjErpDuplicate(rows,vr);
 }
@@ -12462,12 +12497,13 @@ function onAdjExportTextClick(){
   if(modal&&modal.style.display==='flex')return;
   const plan=_adjTextExportPlan();
   if(!plan.rows.length){
-    // หน้านี้มีแต่แถว 0 แต่แท็บยังมีของต้องส่ง (พิมพ์ 0 ครบทั้งหน้า · เปิดหน้าท้ายตารางอยู่) → ห้ามบอกว่า "ไม่มีรายการ" (เข้าใจผิดว่าส่งครบแล้ว)
+    // หน้านี้มีแต่แถวที่ไม่ลงไฟล์ (0 · ไม่มีบาร์โค้ด) แต่แท็บยังมีของต้องส่ง (พิมพ์ 0 ครบทั้งหน้า · เปิดหน้าท้ายตารางอยู่) → ห้ามบอกว่า "ไม่มีรายการ" (เข้าใจผิดว่าส่งครบแล้ว)
     // จัดลำดับใหม่ กลับหน้า 1 แล้วให้กดอีกครั้ง — ไม่ส่งออกให้เลย เพราะผู้ใช้ยังไม่เห็นแถวที่เลื่อนขึ้นมา
-    const left=ADJUST_DOC_ZERO_LAST?plan.vr.rows.filter(r=>r.qty>0).length:0;
-    if(left){_adjResortRows();setAdjDocPage(1);toast(`หน้านี้มีแต่แถวที่แก้เป็น 0 — ยังเหลือที่ต้องส่ง ${left} รายการ กด Export Text อีกครั้ง`,'warn');return;}
+    const left=ADJUST_DOC_ZERO_LAST?plan.vr.rows.filter(_adjRowSendable).length:0;
+    if(left){_adjResortRows();setAdjDocPage(1);toast(`${plan.all.some(r=>r.qty>0)?'หน้านี้ไม่มีแถวที่ลงไฟล์ได้':'หน้านี้มีแต่แถวที่แก้เป็น 0'} — ยังเหลือที่ต้องส่ง ${left} รายการ กด Export Text อีกครั้ง`,'warn');return;}
     // ถึงตรงนี้ = ทั้งแท็บไม่เหลือของต้องส่งแล้ว → ไม่บอกเลขหน้า (เห็น "หน้า 1/7" แล้วจะไล่เปิดหน้าอื่นหา) · ปิด ADJUST_DOC_ZERO_LAST = ข้อความเดิม (หน้าอื่นอาจยังมี)
-    toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+(ADJUST_DOC_ZERO_LAST?'':plan.pageTag)+_adjErpFilterNote(plan.vr)+_adjEditNote(plan.all),'warn');return;
+    toast('ไม่มีรายการให้ Export ตามแท็บที่เลือก'+(ADJUST_DOC_ZERO_LAST?'':plan.pageTag)+_adjErpFilterNote(plan.vr)+_adjEditNote(plan.all),'warn');
+    _warnAdjNoBarcode(plan.vr.rows);return;   // ทั้งแท็บ — ที่ยังค้างอยู่เพราะส่งไม่ได้ ไม่ใช่ส่งครบแล้ว
   }
   openAdjDocNoModal(plan);
 }
@@ -12516,7 +12552,7 @@ async function confirmAdjDocNo(){
   if(!v.ok){_adjDocNoMsg(v.error,'err');if(inp)inp.focus();return;}
   const items=plan.rows.map(r=>({r,t:_adjTextRow(r)}));
   const entry={no:v.no,dir:plan.dir,at:new Date().toISOString(),by:currentUser||'',
-    rows:items.map(({r,t})=>[r.sku,r.qty,r.baseQty,t.price===''?null:t.price,t.lot,t.exp])};
+    rows:items.map(({r,t})=>[r.sku,r.qty,r.baseQty,t.price===''?null:t.price,t.lot,t.exp].concat(ADJUST_DOC_EXPORT_BARCODE?[t.code]:[]))};   // ช่องที่ 7 = บาร์โค้ดที่ส่งจริง
   _adjHistBusy=true;
   const okBtn=document.getElementById('adjDocNoOk');if(okBtn){okBtn.disabled=true;okBtn.textContent='กำลังบันทึก…';}
   let res;
@@ -12541,6 +12577,7 @@ async function confirmAdjDocNo(){
   _adjHistRefreshUi(true);   // แถวที่ย้ายแล้วหายจากตาราง · ป้ายตัวเลขปุ่ม 📦 และปุ่มประวัติอัปเดต
   // ไม่บอกหน้า — แถวที่ส่งออกย้ายไป 🗂️ แล้ว เลขหน้าเดิมไม่ตรงตารางอีก (หน้า/ช่วงแถวโชว์ใน modal ก่อนกดแล้ว)
   toast(`Export ${plan.dir.toUpperCase()} ${plan.rows.length} รายการ → 🗂️ ${v.no}${_adjErpFilterNote(plan.vr)}${_adjEditNote(plan.all)}`,'success');
+  _warnAdjNoBarcode(plan.all);
   _warnAdjustDocDropped();
   _warnAdjErpDuplicate(plan.rows,plan.vr);
 }
@@ -12619,13 +12656,16 @@ function renderAdjHistTable(){
       +`<td style="text-align:center;"><span style="display:inline-block;padding:2px 10px;border-radius:10px;font-size:0.72rem;font-weight:700;white-space:nowrap;color:${st.color};background:${st.bg};">${st.text}</span></td>`
       +`<td style="text-align:right;">${undo}</td></tr>`;
     if(open){
+      // หน่วย (26 ธ.ค. 2026 · ผู้ใช้สั่ง — ไว้เทียบกับช่องหน่วยของใบใน ProMaxx): "จำนวน" เป็นหน่วยเล็กสุดทุกใบ รวมใบเก่าที่ส่งด้วย SKU และใบนำเข้า (BASEQUANTITY) จึงใช้ _svUnit
+      //   ไม่เก็บลง Firestore — ดึงตอนแสดงเหมือนชื่อสินค้า ใบที่ส่งไปก่อนหน้านี้จึงมีหน่วยให้เทียบด้วย
       const items=e.rows.map((r,i)=>{
         const name=state.skuMap.get(r[0])?.productName||'';
         const price=r[3]!=null&&r[3]!==''&&Number.isFinite(Number(r[3]))?_fmtMoney(r[3]):'—';
-        return `<tr><td style="color:var(--text3);">${i+1}</td><td style="font-family:'Inter',sans-serif;color:var(--accent);font-weight:700;">${esc(r[0])}</td><td class="ptd-name">${esc(name)}</td>`
+        return `<tr><td style="color:var(--text3);">${i+1}</td><td style="font-family:'Inter',sans-serif;color:var(--accent);font-weight:700;">${esc(r[0])}${r[6]?`<div title="บาร์โค้ดที่ส่งในไฟล์ (หน่วยเล็กสุด)" style="font-size:0.66rem;font-weight:400;color:var(--text3);white-space:nowrap;">${esc(r[6])}</div>`:''}</td><td class="ptd-name">${esc(name)}</td>`
+          +`<td style="text-align:center;color:var(--text2);">${esc(_svUnit(r[0])||'—')}</td>`
           +`<td style="text-align:center;font-weight:700;color:${dirCol};">${esc(r[1])}</td><td style="text-align:center;">${esc(r[4]||'—')}</td><td style="text-align:center;">${esc(r[5]||'—')}</td><td style="text-align:right;">${price}</td></tr>`;
       }).join('');
-      html+=`<tr><td colspan="7" style="padding:0 14px 12px;background:var(--surface2);cursor:default;"><table class="ptable"><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th style="text-align:center;">จำนวน</th><th style="text-align:center;">LOT</th><th style="text-align:center;">EXP</th><th style="text-align:right;">ราคา</th></tr></thead><tbody>${items}</tbody></table></td></tr>`;
+      html+=`<tr><td colspan="7" style="padding:0 14px 12px;background:var(--surface2);cursor:default;"><table class="ptable"><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th style="text-align:center;" title="หน่วยเล็กสุดของสินค้า (หน่วยของช่องจำนวน) — ใช้เทียบกับใบใน ProMaxx">หน่วย</th><th style="text-align:center;">จำนวน</th><th style="text-align:center;">LOT</th><th style="text-align:center;">EXP</th><th style="text-align:right;">ราคา</th></tr></thead><tbody>${items}</tbody></table></td></tr>`;
     }
     return html;
   }).join('');

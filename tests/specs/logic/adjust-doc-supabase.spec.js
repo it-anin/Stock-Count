@@ -105,11 +105,11 @@ test('เปิดป็อปอัพแล้วได้ LOT/ราคาจ
   // ราคา checked_at ไม่ใช่วันนี้ → คำเตือนต้องยังโผล่ (ไม่งั้นบอทหยุดแล้วไม่มีใครรู้)
   expect(await cardText(app.page, 'Price')).toContain('บอทยังไม่ได้ตรวจวันนี้');
 
-  // Export Text: รูปแบบเดิม SKU⇥จำนวน⇥ราคา⇥×6⇥LOT⇥EXP · ราคามาเลยโดยไม่ต้องแนบไฟล์
-  expect(await exportText(app.page)).toBe('A1\t2\t12.5\t\t\t\t\t\t\t\r\nB2\t1\t\t\t\t\t\t\t\t\r\n');
+  // Export Text: บาร์โค้ดหน่วยเล็กสุด⇥จำนวน⇥ราคา⇥×6⇥LOT⇥EXP · ราคามาเลยโดยไม่ต้องแนบไฟล์
+  expect(await exportText(app.page)).toBe('BA1\t2\t12.5\t\t\t\t\t\t\t\r\nBB2\t1\t\t\t\t\t\t\t\t\r\n');
   await app.page.evaluate(() => onAdjLotSelect('A1', 'L2'));
   const withLot = await exportText(app.page);
-  expect(withLot.split('\r\n')[0]).toBe('A1\t2\t12.5\t\t\t\t\t\tL2\t30/06/2571');   // EXP ของ LOT ที่เลือก เป็น พ.ศ.
+  expect(withLot.split('\r\n')[0]).toBe('BA1\t2\t12.5\t\t\t\t\t\tL2\t30/06/2571');   // EXP ของ LOT ที่เลือก เป็น พ.ศ.
   await closeApp(app);
 });
 
@@ -144,7 +144,7 @@ test('Supabase ล้ม → ใช้ที่บันทึกไว้ + เ
   const card = await cardText(app.page, 'Lot');
   expect(card).toContain('โหลดข้อมูลไม่ได้');
   expect(card).toContain('ใช้ที่บันทึกไว้');
-  expect((await exportText(app.page)).split('\r\n')[0]).toBe('A1\t2\t7\t\t\t\t\t\tCL1\t31/12/2570');
+  expect((await exportText(app.page)).split('\r\n')[0]).toBe('BA1\t2\t7\t\t\t\t\t\tCL1\t31/12/2570');
 
   await attachLotFile(app.page, LOT_CSV);
   await app.page.waitForFunction(() => _adjSource.Lot === 'file', null, { polling: 100 });
@@ -187,12 +187,12 @@ test('★ LOT ที่เลือกไว้แต่ไม่มีในข
   await app.page.waitForFunction(() => _lotSelected.get('A1') === 'GONE' && _adjSource.Lot === 'supabase', null, { polling: 100 });
 
   const line = (await exportText(app.page)).split('\r\n')[0];
-  expect(line).toBe('A1\t2\t12.5\t\t\t\t\t\t\t');                  // LOT/EXP ว่าง = ตรงกับที่จอแสดง "— เลือก —"
+  expect(line).toBe('BA1\t2\t12.5\t\t\t\t\t\t\t');                  // LOT/EXP ว่าง = ตรงกับที่จอแสดง "— เลือก —"
   expect(await app.page.evaluate(() => _adjSelectedEntry('A1'))).toBeNull();
   expect(await app.page.evaluate(() => _lotSelected.get('A1'))).toBe('GONE');   // ยังอยู่ — ไม่ทำลายงานที่บันทึกไว้
 
   await app.page.evaluate(() => onAdjLotSelect('A1', 'L1'));
-  expect((await exportText(app.page)).split('\r\n')[0]).toBe('A1\t2\t12.5\t\t\t\t\t\tL1\t31/12/2570');
+  expect((await exportText(app.page)).split('\r\n')[0]).toBe('BA1\t2\t12.5\t\t\t\t\t\tL1\t31/12/2570');
   await closeApp(app);
 });
 
