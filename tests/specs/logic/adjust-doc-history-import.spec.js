@@ -189,11 +189,11 @@ test('★ flow เต็ม: เลือก 2 ไฟล์ → ตัวอย�
   ]);
   expect(await app.page.evaluate(() => document.getElementById('adjHistCount').textContent)).toBe('3');   // ปุ่มประวัติบน Header 📦
   expect(await app.page.evaluate(() => document.querySelector('#adjHistBody > tr[data-no="ORDSBY001"] td:nth-child(4)').title)).toMatch(/^นำเข้า Report โดย เภสัช · \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} · ไฟล์ 16104ords_sss\.CSV$/);
-  // ขยายดูรายการ: ชื่อจาก skuMap (ไม่มีใน skuMap = ว่าง) · ไม่มีราคา/LOT/EXP = —
+  // ขยายดูรายการ: ชื่อจาก skuMap (ไม่มีใน skuMap = ว่าง) · หน่วยเล็กสุดจาก R05.106 (Report ให้จำนวนเป็นหน่วยเล็กสุด · ไม่มี = —) · ไม่มีราคา/LOT/EXP = —
   await app.page.evaluate(() => document.querySelector('#adjHistBody > tr[data-no="ORDSBY001"]').click());
   expect(await app.page.evaluate(() => [...document.querySelectorAll('#adjHistBody table tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent.trim())))).toEqual([
-    ['1', 'A01', 'สินค้า A01', '2', '—', '—', '—'],
-    ['2', 'A02', '', '1', '—', '—', '—'],
+    ['1', 'A01', 'สินค้า A01', 'เม็ด', '2', '—', '—', '—'],
+    ['2', 'A02', '', '—', '1', '—', '—', '—'],
   ]);
   await closeApp(app);
 });

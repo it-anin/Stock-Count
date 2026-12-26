@@ -4,7 +4,7 @@
 // ที่มา: ไฟล์ที่ส่งด้วย SKU ไม่ได้บอกหน่วย — ProMaxx เลือกหน่วยเอง (KKL 701153: ส่งออก 3 ซอง · ProMaxx บันทึก 30 = แพค 10)
 //   จำนวนบนใบเป็นหน่วยเล็กสุดเสมอ ⇒ บาร์โค้ดในไฟล์ต้องเป็นตัวคูณ 1 เสมอ ไม่ว่าพนักงานจะยิงบาร์โค้ดหน่วยไหน
 //
-// เทสนี้ตรึง 9 ด้าน — ข้อ 2–4 สำคัญที่สุด: "บาร์โค้ดทุกบรรทัดต้องเป็นหน่วยเล็กสุดของสินค้านั้นจริง" และ "ไม่มีบาร์โค้ด = ไม่ส่ง แต่ต้องไม่หายเงียบ"
+// เทสนี้ตรึง 10 ด้าน — ข้อ 2–4 สำคัญที่สุด: "บาร์โค้ดทุกบรรทัดต้องเป็นหน่วยเล็กสุดของสินค้านั้นจริง" และ "ไม่มีบาร์โค้ด = ไม่ส่ง แต่ต้องไม่หายเงียบ"
 //   1. ★ รูปแบบไฟล์: คอลัมน์แรกเปลี่ยนอย่างเดียว อีก 9 คอลัมน์/CRLF เท่าเดิมทุกไบต์ · 0 นำหน้าและจุดท้ายบาร์โค้ดไม่หาย
 //   2. ★ เลือกบาร์โค้ด: ยิงกล่อง/โหล = ใช้หน่วยเล็กสุด · มีหน่วยเล็กสุดหลายตัว = ตัวที่ยิงจริง · รหัสสินค้าที่เป็นบาร์โค้ดของ "โหล" ต้องไม่หลุดเข้าไฟล์
 //   3. ★ สุ่ม R05.106 300 สินค้า: ทุกบรรทัดในไฟล์แปลกลับได้สินค้าเดิม · ตัวคูณ 1 · จำนวน = ผลต่าง
@@ -14,6 +14,7 @@
 //   7. จอ: tooltip ที่รหัสสินค้าบอกบาร์โค้ด+หน่วย · ค่าจากไฟล์ CSV ถูก escape
 //   8. WH ใช้กติกาเดียวกัน · เส้นทางที่ไม่มีเลขที่เอกสาร (exportAdjustDocText) ได้บาร์โค้ดเหมือนกัน
 //   9. ★ ทางถอย: สวิตช์ปิด = ไฟล์/ประวัติ/จอ/ลำดับ เท่าเดิม
+//  10. ★ ช่อง "หน่วย" ใน 🗂️ ประวัติ (ผู้ใช้สั่ง — ไว้เทียบกับใบใน ProMaxx): หน่วยเล็กสุดทุกใบ รวมใบเก่าที่ส่งด้วย SKU และใบที่นำเข้า · ไม่ผูกกับสวิตช์
 const { test, expect, bootBare, closeApp } = require('../../lib/hooks');
 
 const EPOCH = '2026-09-20T00:00:00.000Z';
@@ -273,6 +274,44 @@ test('🗂️ ประวัติ: เก็บบาร์โค้ดที�
   await app.page.evaluate(() => undoAdjHistEntry('ORDSOLD'));
   expect((await table(app.page)).rows.map((r) => r.sku)).toEqual(['GONE']);
   expect(codes(await exportDoc(app.page, 'ORDSRE'))).toEqual(['8850000000413']);
+  await closeApp(app);
+});
+
+test('★ 🗂️ ช่อง "หน่วย" ในประวัติ (ไว้เทียบกับใบใน ProMaxx): หน่วยเล็กสุดเสมอแม้ยิงกล่อง/โหล · ใบเก่าที่ส่งด้วย SKU และใบนำเข้าก็มี · ไม่มีหน่วยเล็กสุด = "—" ห้ามโชว์หน่วยใหญ่', async ({ browser }) => {
+  const app = await bootBare(browser);
+  const baseUnit = (p) => p.r05.find((r) => r[2] === 1)[1];
+  const evil = '<img src=x onerror="window.__xss=1">';
+  await seed(app.page, [...REAL_PATTERNS, { sku: 'BIGONLY', r05: [['8853000000017', 'ลัง', 24]] }, { sku: 'NOR05', r05: [] }]);
+  await open(app.page);
+  const sheet = await app.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#adjustDocBody tr')].map((tr) => [tr.children[1].textContent.trim(), tr.children[3].textContent.trim()])));
+  await exportDoc(app.page, 'ORDSNEW');
+  const skus = [...REAL_PATTERNS.map((p) => p.sku), 'BIGONLY', 'NOR05', 'ไม่มีในระบบ'];
+  const docs = await app.page.evaluate(({ skus, evil }) => {
+    // R05.105 (ราคา) บอกหน่วยอื่น → ต้องไม่มีผล: โหลดเฉพาะตอนเปิด 📦 หน่วยในประวัติจะแกว่งตามจังหวะโหลด
+    for (const s of skus) _priceMap.set(s, { unit: 'หน่วยจาก R05.105', price: 1 });
+    state.skuDirectMap.set('EVIL', { barcode: 'X', unitName: evil });
+    _adjHist.entries.push(
+      { no: 'ORDSOLD', dir: 'ords', at: '2026-12-25T06:00:00.000Z', by: 'Old', rows: skus.map((s) => [s, 3, 5, 45, 'L1', '']) },                          // ส่งก่อนมีบาร์โค้ด (6 ช่อง) · เภสัชแก้ 5 → 3 ก่อนส่ง
+      { no: 'IRPSERP', dir: 'irps', at: '2026-12-24T06:00:00.000Z', by: '', src: 'erp', file: 'f.CSV', impBy: 'P', impAt: '', rows: [['BOX', 30, 30, null, '', ''], ['EVIL', 1, 1, null, '', '']] });
+    document.getElementById('adjHistPopupOverlay').style.display = 'flex';
+    for (const e of _adjHist.entries) _adjHistExpanded.add(e.no);
+    renderAdjHistTable();
+    return [...document.querySelectorAll('#adjHistBody table')].map((tb) => ({
+      head: [...tb.tHead.rows[0].cells].map((c) => c.textContent),
+      rows: [...tb.tBodies[0].rows].map((tr) => [...tr.cells].map((c) => c.textContent)) }));
+  }, { skus, evil });
+  expect(docs).toHaveLength(3);
+  for (const d of docs) {
+    expect(d.head).toEqual(['ลำดับ', 'รหัสสินค้า', 'ชื่อสินค้า', 'หน่วย', 'จำนวน', 'LOT', 'EXP', 'ราคา']);   // ลำดับ ชื่อ→หน่วย→จำนวน เหมือนตาราง 📦
+    for (const r of d.rows) expect(r).toHaveLength(d.head.length);                                            // หัวกับช่องไม่เหลื่อมกัน
+  }
+  const [now, old, erp] = docs.map((d) => d.rows.map((r) => r.slice(3, 5)));                                  // [หน่วย, จำนวน]
+  const units = REAL_PATTERNS.map(baseUnit);
+  expect(now).toEqual(units.map((u) => [u, '2']));
+  expect(old).toEqual([...units, '—', '—', '—'].map((u) => [u, '3']));                                        // จำนวนที่ส่งจริง (3 ไม่ใช่ 5) · BIGONLY มีแต่ "ลัง" → "—" (3 ลัง ไม่ใช่สิ่งที่สั่งปรับ)
+  expect(erp).toEqual([['แผง', '30'], [evil, '1']]);
+  expect(REAL_PATTERNS.map((p) => sheet[p.sku])).toEqual(units);                                              // หน่วยเดียวกับที่เห็นบนตาราง 📦 ตอนส่ง
+  expect(await app.page.evaluate(() => [document.querySelectorAll('#adjHistBody img').length, window.__xss])).toEqual([0, undefined]);
   await closeApp(app);
 });
 

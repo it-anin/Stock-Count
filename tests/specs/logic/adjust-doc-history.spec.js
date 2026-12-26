@@ -498,13 +498,13 @@ test('ป็อปอัพ 🗂️ ประวัติ: รายการเ
   expect(l1.rows[0][2]).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
   expect(await app.page.evaluate(() => getComputedStyle(document.getElementById('adjHistPopupOverlay')).display)).toBe('flex');
 
-  // คลิกแถว = ขยาย: รายการที่แช่ไว้ตอน Export (ชื่อจาก skuMap · จำนวน · LOT · EXP · ราคา) — เปลี่ยน LOT/ราคาทีหลังไม่ทำให้ประวัติเปลี่ยน
+  // คลิกแถว = ขยาย: รายการที่แช่ไว้ตอน Export (ชื่อจาก skuMap · หน่วยจาก R05.106 · จำนวน · LOT · EXP · ราคา) — เปลี่ยน LOT/ราคาทีหลังไม่ทำให้ประวัติเปลี่ยน
   await app.page.evaluate(() => { document.querySelector('#adjHistBody > tr[data-no="ORDSBY001"]').click(); });
   await app.page.evaluate(() => { _lotSelected.set('O001', ''); _priceMap.set('O001', { unit: 'เม็ด', price: 99 }); renderAdjHistTable(); });
   const detail = await app.page.evaluate(() => [...document.querySelectorAll('#adjHistBody table tbody tr')].slice(0, 2).map((tr) => [...tr.children].map((td) => td.textContent.trim())));
   expect(detail).toEqual([
-    ['1', 'O001' + 'BO001', 'สินค้า O001', '2', 'LOT-A', '31/12/2570', '12.50'],          // ใต้รหัส = บาร์โค้ดที่ส่งในไฟล์ · EXP แปลงเป็น พ.ศ. ตามไฟล์ที่ส่งไป
-    ['2', 'O002' + 'BO002', 'สินค้า O002', '2', '—', '—', '—'],
+    ['1', 'O001' + 'BO001', 'สินค้า O001', 'เม็ด', '2', 'LOT-A', '31/12/2570', '12.50'],          // ใต้รหัส = บาร์โค้ดที่ส่งในไฟล์ · EXP แปลงเป็น พ.ศ. ตามไฟล์ที่ส่งไป
+    ['2', 'O002' + 'BO002', 'สินค้า O002', 'เม็ด', '2', '—', '—', '—'],
   ]);
   expect((await list()).rows[1][0]).toBe('▾ ORDSBY001');                                  // [0] = IRPSBY001 (ใหม่สุดอยู่บน) · [2] = แถวรายละเอียดที่ขยาย
   await app.page.evaluate(() => { document.querySelector('#adjHistBody > tr[data-no="ORDSBY001"]').click(); });   // ยุบ
