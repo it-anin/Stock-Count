@@ -14,6 +14,7 @@
 //   9. ทางถอย: ADJUST_DOC_PAGE_SIZE=0/ค่าผิด → วาดครบทุกแถว · ค่าอื่นถูกใช้จริง (ไม่ฮาร์ดโค้ด 20) · เปลี่ยนหน้า = เลื่อนขึ้นบนสุด แต่ re-render อื่นคงตำแหน่งเลื่อน
 //  10. ทางถอย Export Text: สวิตช์ปิด/ไม่แบ่งหน้า → ทุกแถวของแท็บ ข้อความ+ชื่อไฟล์เดิม · หน้าเดียว (≤20 แถว) = ข้อความ/ชื่อไฟล์เดิมทุกตัวอักษร
 const { test, expect, bootBare, closeApp } = require('../../lib/hooks');
+const { skuOf } = require('../../lib/export-text');
 
 const T = '2026-09-20 09:00:00';
 // Stock Adj ตรงของสาขายา (ตัวเลขแช่ไว้ตอน Confirm) — ผลต่าง = effectiveQty − systemQty
@@ -78,7 +79,7 @@ const exportSheet = (page, name) => page.evaluate((name) => {
   try { exportAdjustDocExcel(); } finally { XLSX.writeFile = orig; }
   return s;
 }, name);
-const sendLines = (text) => text.trim().split('\r\n').map((l) => l.split('\t').slice(0, 2));   // [[sku, qty], …] ของไฟล์ Text
+const sendLines = (text) => text.trim().split('\r\n').map((l) => l.split('\t')).map(([code, qty]) => [skuOf(code), qty]);   // [[sku, qty], …] ของไฟล์ Text (คอลัมน์แรกในไฟล์เป็นบาร์โค้ด)
 const lastFile = (page) => page.evaluate(() => window.__downloads[window.__downloads.length - 1]);
 const lastToast = (page, prefix) => page.evaluate((p) => [...window.__toasts].reverse().find((m) => m.startsWith(p)), prefix);
 const exportBtn = (page) => page.evaluate(() => { const b = document.getElementById('adjExportTextBtn'); return { text: b.textContent, title: b.title }; });

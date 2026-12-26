@@ -64,7 +64,7 @@ async function seedItems(projectId, branch, epoch, items) {
 }
 
 // ประวัติปรับปรุง ({branch}_adjhist) ที่มี "เอกสารที่ส่งออก" (Export Text + เลขที่เอกสาร — ไม่มี src) อย่างน้อย 1 ใบ → ปลดล็อกด่านการ์ด R02.102
-// รูปเดียวกับที่ _adjHistToDoc เขียน: {countResetAt, entries_json, updatedBy, updatedAt} · entry = {no,dir,at,by,rows:[[sku,qty,base,price,lot,exp]]}
+// รูปเดียวกับที่ _adjHistToDoc เขียน: {countResetAt, entries_json, updatedBy, updatedAt} · entry = {no,dir,at,by,rows:[[sku,qty,base,price,lot,exp,บาร์โค้ดที่ส่ง?]]}
 // ใช้กับ e2e ที่แนบ R02.102 ผ่าน handleAdjErpFiles จริง — ด่านอ่านสดจาก emulator ทุกครั้ง จึงไม่ต้องรีโหลดหน้า · src:'erp' = เอกสารที่นำเข้า (ไม่ปลดล็อก) · extra = entry เพิ่ม
 // SKU ในแถวใช้ชื่อที่ไม่มีใน fixture (S-SEED-GUARD) กัน entry นี้ไปซ่อนแถวบนใบ 📦 ของเทส
 async function seedExportedDoc(projectId, branch, epoch, { no = 'ORDSBYSEED000001', dir = 'ords', by = 'SeedExport', src, extra = [] } = {}) {
