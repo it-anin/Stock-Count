@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV แล้วส่งให้บอทนำเข้าเดิม (เฟส 1a: R05.106)
+"""Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV แล้วส่งให้บอทนำเข้าเดิม (R05.106 · R01.102)
 
     python stock_agent.py check          ตรวจการตั้งค่า ฐานข้อมูล และสิทธิ์ (ไม่เขียนอะไร)
     python stock_agent.py r05 --compare  ช่วงทดลอง: เทียบกับ CSV ของ ProMaxx ไม่เขียน Firestore
     python stock_agent.py r05 --dry-run  ให้ auto-r05 ตรวจด่านของมัน แต่ไม่เขียน
     python stock_agent.py r05            ใช้จริง: เขียน Firestore ผ่าน auto-r05
+    python stock_agent.py r01 --compare  ช่วงทดลอง: เทียบกับ R01 ที่บอทเดิมเขียนขึ้น Firestore ไม่เขียน
+    python stock_agent.py r01 --dry-run  ให้ auto-r01 ตรวจด่านของมัน แต่ไม่เขียน
+    python stock_agent.py r01            ใช้จริง: เขียน R01 ครบ 4 สาขาผ่าน auto-r01
+    python stock_agent.py r01 --late     เขียนแม้เลย 08:00 (IT ตัดสินใจเองเท่านั้น ดู README)
     python stock_agent.py notify-test    ส่งข้อความทดสอบเข้า Telegram
 
 exit code: 0 สำเร็จ · 1 ผิดพลาดอื่น หรืออ่าน/เขียน Firestore ไม่ได้ · 2 ตั้งค่าผิด · 3 ฐานข้อมูล · 4 ตกด่านตรวจข้อมูล
@@ -13,14 +17,17 @@ exit code: 0 สำเร็จ · 1 ผิดพลาดอื่น หรื
 import argparse
 import csv
 import importlib.util
+import json
 import os
 import re
 import socket
 import subprocess
 import sys
 import traceback
+import urllib.error
+import urllib.request
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -28,7 +35,9 @@ sys.dont_write_bytecode = True   # ไม่สร้าง __pycache__ ใน�
 
 import mssql_readonly as db
 import notify
-from sql_queries import R05106_SORT, R05106_SQL, R05106_TABLES
+import r01_compare
+from sql_queries import (R01102_COLUMNS, R01102_SORT, R01102_SQL, R01102_TABLES, R05106_SORT, R05106_SQL,
+                         R05106_TABLES, r01_moves_sql)
 
 try:   # กันภาษาไทย/อีโมจิทำให้ล้มบน console ของ Windows (cp874)
     sys.stdout.reconfigure(encoding="utf-8")
@@ -42,6 +51,16 @@ R05_CSV_NAME = "R05.106.CSV"
 IMPORT_TIMEOUT_SECONDS = 600
 FALLBACK = ("สำรอง: ถ้า BOT05106 ยังเปิดอยู่จะอัป R05 จาก CSV ให้เองราว 07:55 · "
             "ไม่งั้น export R05.106 จาก ProMaxx แล้วอัปผ่านเว็บใน Admin Mode")
+
+R01_CSV_NAME = "Allstock.csv"      # auto-r01 มองหา Allstock*.csv (บน Linux ตัวพิมพ์ต้องตรง)
+R01_QUERY_TIMEOUT_SECONDS = 600    # ยอดคงเหลือคิดจากเอกสารทุกใบต่อสินค้าต่อคลัง ช้ากว่ารายงานอื่น
+R01_WRITE_DEADLINE = time(8, 0)    # เลยเวลานี้แล้วยังไม่มี R01 ของวันนี้ agent ห้ามเขียนเอง
+BANGKOK = timezone(timedelta(hours=7))
+R01_REQUIRED = ("parse_file", "norm", "_rest_doc_url", "AUTO_BRANCHES", "BRANCH_MAP", "FLAGS_BOOL",
+                "COL_BRANCH", "COL_SKU", "COL_NAME", "COL_QTY", "COL_CAT")
+# ⛔ ห้ามแนะนำให้อัปไฟล์รวมหลายคลังผ่านหน้าเว็บ: หน้าเว็บไม่แยกคลัง ยอดของคลังท้ายไฟล์จะทับทุกสาขา
+R01_FALLBACK = ("สำรอง: รันบอทเดิม auto-r01\\run_auto_r01.bat ด้วยมือ หรือ export R01.102 จาก ProMaxx "
+                "ทีละคลังแล้วอัปผ่านเว็บใน Admin Mode (ห้ามอัปไฟล์รวมหลายคลังผ่านเว็บ)")
 
 IDENTITY_SQL = ("SELECT SUSER_SNAME() AS login_name, DB_NAME() AS db_name, "
                 "IS_SRVROLEMEMBER('sysadmin') AS is_sysadmin, IS_MEMBER('db_owner') AS is_owner")
@@ -104,6 +123,7 @@ def load_config():
         "telegram_token": get("TELEGRAM_BOT_TOKEN").strip(),
         "telegram_chat": get("TELEGRAM_CHAT_ID").strip(),
         "importer": Path(get("AUTO_R05_SCRIPT") or AGENT_DIR.parent / "auto-r05" / "auto_r05_import.py"),
+        "r01_importer": Path(get("AUTO_R01_SCRIPT") or AGENT_DIR.parent / "auto-r01" / "auto_r01_import.py"),
         "promaxx_folder": Path(get("PROMAXX_CSV_FOLDER") or Path.home() / "Desktop" / "run-upload-stock"),
         "out_dir": Path(get("STOCK_AGENT_OUT") or AGENT_DIR / "out"),
     }
@@ -174,29 +194,29 @@ def export_r05(cfg):
     return target, len(rows)
 
 
-# ── บอท auto-r05 เดิม ────────────────────────────────────────────────────────
+# ── บอทนำเข้าเดิม (auto-r05 · auto-r01) ──────────────────────────────────────
 
-def load_importer(path):
+def load_importer(path, name="auto-r05", required=("parse_file", "serialize_r05"), setting="AUTO_R05_SCRIPT"):
     if not path.is_file():
-        raise AgentError(EXIT_CONFIG, f"ไม่พบบอท auto-r05 ที่ {path} "
-                         "(ก๊อปโฟลเดอร์ auto-r05 ไว้ข้างโฟลเดอร์ agent หรือตั้ง AUTO_R05_SCRIPT ใน .env)")
+        raise AgentError(EXIT_CONFIG, f"ไม่พบบอท {name} ที่ {path} "
+                         f"(ก๊อปโฟลเดอร์ {name} ไว้ข้างโฟลเดอร์ agent หรือตั้ง {setting} ใน .env)")
     spec = importlib.util.spec_from_file_location("stock_agent_importer", str(path))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    missing = [n for n in ("parse_file", "serialize_r05") if not hasattr(module, n)]
+    missing = [n for n in required if not hasattr(module, n)]
     if missing:
         raise AgentError(EXIT_CONFIG, f"{path.name} ไม่มี {', '.join(missing)} ให้ใช้รุ่นใน repo")
     return module
 
 
 def highlights(output, limit=4):
-    """บรรทัดสำคัญจาก log ของ auto-r05 สำหรับใส่ในข้อความ"""
+    """บรรทัดสำคัญจาก log ของบอทนำเข้า สำหรับใส่ในข้อความ"""
     lines = [re.sub(r"^\[[^\]]*\]\s*", "", line).strip() for line in output.splitlines()]
     return [x for x in lines if x.startswith(("❌", "✅", "⚠️")) or "เนื้อหา" in x][-limit:]
 
 
-def run_importer(cfg, dry_run):
-    command = [sys.executable, str(cfg["importer"]), "--folder", str(cfg["out_dir"])]
+def run_importer(cfg, dry_run, script=None, name="auto-r05", extra=()):
+    command = [sys.executable, str(script or cfg["importer"]), "--folder", str(cfg["out_dir"]), *extra]
     if dry_run:
         command.append("--dry-run")
     environ = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
@@ -204,8 +224,8 @@ def run_importer(cfg, dry_run):
         process = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
                                  env=environ, timeout=IMPORT_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
-        log(f"❌ auto-r05 ไม่จบใน {IMPORT_TIMEOUT_SECONDS} วินาที")
-        return EXIT_ERROR, [f"❌ auto-r05 ไม่จบใน {IMPORT_TIMEOUT_SECONDS} วินาที"]
+        log(f"❌ {name} ไม่จบใน {IMPORT_TIMEOUT_SECONDS} วินาที")
+        return EXIT_ERROR, [f"❌ {name} ไม่จบใน {IMPORT_TIMEOUT_SECONDS} วินาที"]
     output = (process.stdout or "") + (process.stderr or "")
     print(output.rstrip("\n"), flush=True)
     notes = highlights(output)
@@ -303,6 +323,198 @@ def job_r05(cfg, dry_run):
     return code
 
 
+# ── R01.102 (ยอดคงเหลือ) ───────────────────────────────────────────────────
+
+def now_bkk():
+    """เวลาไทย · STOCK_AGENT_NOW = เวลาจำลอง ใช้ในเทสเท่านั้น"""
+    fake = os.environ.get("STOCK_AGENT_NOW", "").strip()
+    if fake:
+        return datetime.fromisoformat(fake).astimezone(BANGKOK)
+    return datetime.now(BANGKOK)
+
+
+def version_time(version):
+    """r01Version เช่น 2026-12-27T00:31:31.565Z → เวลาไทย · อ่านไม่ออก = None"""
+    try:
+        moment = datetime.fromisoformat(version.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment.astimezone(BANGKOK) if moment.tzinfo else None
+
+
+def load_r01_importer(cfg):
+    importer = load_importer(cfg["r01_importer"], "auto-r01", R01_REQUIRED, "AUTO_R01_SCRIPT")
+    if not {"--no-export", "--dry-run"} <= set(importer.FLAGS_BOOL):
+        raise AgentError(EXIT_CONFIG, "auto-r01 ตัวนี้เก่าเกินไป (ไม่รู้จัก --no-export) ให้ใช้รุ่นใน repo")
+    return importer
+
+
+def read_r01_doc(importer, branch, fields):
+    """field แบบข้อความของ {branch}_r01 (อ่านอย่างเดียว) · ยังไม่มี doc = {}"""
+    url = importer._rest_doc_url(f"{branch}_r01", "".join(f"mask.fieldPaths={f}&" for f in fields))
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:
+            document = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {}
+        raise AgentError(EXIT_ERROR, f"อ่าน {branch}_r01 จาก Firestore ไม่ได้ (HTTP {e.code})")
+    except (OSError, ValueError) as e:
+        raise AgentError(EXIT_ERROR, f"อ่าน {branch}_r01 จาก Firestore ไม่ได้ ({type(e).__name__})")
+    return {k: v.get("stringValue", "") for k, v in (document.get("fields") or {}).items()}
+
+
+def r01_gate(importer, late):
+    """ตรวจก่อนเขียนจริง คืน None = เขียนได้ · (exit code, เหตุผล) = ไม่เขียน
+
+    กติกา: มี R01 ของวันนี้แล้วห้ามเขียนทับ · เลย 08:00 แล้วยังไม่มี ห้ามเขียนเอง ให้ IT ตัดสินใจ
+    """
+    now = now_bkk()
+    done, todo = [], []
+    for branch in sorted(importer.AUTO_BRANCHES):
+        version = read_r01_doc(importer, branch, ("r01Version",)).get("r01Version", "")
+        moment = version_time(version) if version else None
+        if version and moment is None:
+            return EXIT_GUARD, f"อ่านเวลา r01Version ของ {branch} ไม่ออก ('{version[:40]}') จึงไม่เขียนทับ ให้ IT ตรวจ"
+        if moment and moment.date() >= now.date():
+            done.append(f"{branch} {moment:%H:%M}")
+        else:
+            todo.append(branch)
+    if not todo:
+        return EXIT_OK, f"R01 ของวันนี้มีครบแล้ว ({', '.join(done)}) ไม่เขียนทับ"
+    if done:
+        return EXIT_GUARD, (f"บางสาขามี R01 ของวันนี้แล้ว ({', '.join(done)}) ยังขาด {', '.join(todo)} · agent ไม่เขียนทับ · "
+                            "ให้ IT export R01.102 จาก ProMaxx เฉพาะคลังของสาขาที่ขาด แล้วอัปผ่านเว็บใน Admin Mode")
+    if now.time() >= R01_WRITE_DEADLINE and not late:
+        return EXIT_GUARD, (f"เลย {R01_WRITE_DEADLINE:%H:%M} แล้วและยังไม่มี R01 ของวันนี้ agent ไม่เขียนเอง · "
+                            "ให้ IT ตัดสินใจ (ก่อนใช้ r01 --late อ่าน agent/README.md)")
+    return None
+
+
+def r01_stop(cfg, code, reason):
+    """ไม่เขียนเพราะกติกา: บอกเหตุผลทาง Telegram เสมอ (เงียบ = ดูเหมือนบอทไม่รัน)"""
+    mark = "⏭️" if code == EXIT_OK else "❌"
+    log(f"{mark} {reason}")
+    send_notice(cfg, f"{mark} Stock agent · ไม่เขียน R01 · {host()}\n{reason}")
+    return code
+
+
+def check_r01_columns(importer, columns):
+    """auto-r01 อ่านตามตำแหน่งคอลัมน์ ไม่ได้อ่านชื่อ จึงตรวจให้แน่ใจก่อนส่งให้"""
+    expected = {importer.COL_BRANCH: "CF_WNAME", importer.COL_SKU: "CF_ITEMID", importer.COL_NAME: "CF_ITEMNAME",
+                importer.COL_QTY: "CF_QUANTITY", importer.COL_CAT: "CF_ITEMGROUPL1_GROUPNAME"}
+    upper = [c.upper() for c in columns]
+    wrong = [f"คอลัมน์ที่ {i + 1} ต้องเป็น {name}" for i, name in sorted(expected.items())
+             if i >= len(upper) or upper[i] != name]
+    if wrong:
+        raise AgentError(EXIT_GUARD, "คอลัมน์ของ R01 ไม่ตรงกับที่ auto-r01 อ่าน: " + " · ".join(wrong))
+
+
+def export_r01(cfg, importer, moves_since=None):
+    """ดึง R01 เขียนเป็น CSV · moves_since = ดึงรายการเคลื่อนไหวตั้งแต่เวลานั้นด้วย (ใช้ตอน --compare)"""
+    out_dir = cfg["out_dir"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / R01_CSV_NAME
+    for old in (target, out_dir / "Allstock.part.CSV"):
+        if old.exists():
+            old.unlink()   # ถ้ารอบนี้ล้ม ต้องไม่เหลือไฟล์รอบก่อนให้ auto-r01 หยิบไปใช้
+    require_db_config(cfg)
+    connection = db.connect(cfg)
+    try:
+        connection.timeout = R01_QUERY_TIMEOUT_SECONDS
+        columns, rows = db.select(connection, R01102_SQL)
+        finished = now_bkk()
+        moves = db.select(connection, r01_moves_sql(moves_since))[1] if moves_since else []
+    finally:
+        connection.close()
+    check_r01_columns(importer, columns)
+    quantity = [c.upper() for c in columns].index("CF_QUANTITY")
+    kept = [r for r in rows if r[quantity] is not None]   # ตัวกรองของรายงาน: not isnull(cf_quantity)
+    write_csv(target, columns, sort_rows(columns, kept, R01102_SORT))
+    log(f"ดึง R01 จาก MSSQL ได้ {len(kept):,} แถว (ตัด {len(rows) - len(kept):,} แถวที่ไม่เคยเคลื่อนไหว) "
+        f"เขียนที่ {target}")
+    return target, len(kept), moves, finished
+
+
+def job_r01(cfg, dry_run, late):
+    importer = load_r01_importer(cfg)
+    if not dry_run:
+        stop = r01_gate(importer, late)
+        if stop:
+            return r01_stop(cfg, *stop)
+        if late:
+            log("⚠️ --late: ถ้ามีการขายหลัง 07:30 ยอดขายช่วงนั้นจะถูกบวกกลับซ้ำตอน Confirm")
+    count = export_r01(cfg, importer)[1]
+    if not dry_run:
+        stop = r01_gate(importer, late)   # ตรวจซ้ำ: การดึงอาจกินเวลาจนเลยเวลา หรือมีคนอัประหว่างนั้น
+        if stop:
+            return r01_stop(cfg, *stop)
+    code, notes = run_importer(cfg, dry_run, cfg["r01_importer"], "auto-r01", extra=("--no-export",))
+    if dry_run:
+        return code
+    if code == 0:
+        send_notice(cfg, "\n".join([f"✅ Stock agent · R01 จาก MSSQL {count:,} แถว · {host()}", *notes]))
+    else:
+        send_notice(cfg, "\n".join([f"❌ Stock agent · R01 ล้ม (exit {code}) · {host()}", *notes, R01_FALLBACK]))
+    return code
+
+
+def group_moves(importer, rows):
+    """แถวของ R01102_MOVES_SQL → {สาขา: {SKU: [(เวลา, จำนวน, เลขเอกสาร)] เรียงตามเวลา}}"""
+    grouped = {}
+    for wname, sku, when, number, quantity in rows:
+        branch = importer.BRANCH_MAP.get(importer.norm(wname or ""))
+        if branch is None or when is None or quantity is None:
+            continue
+        grouped.setdefault(branch, {}).setdefault(str(sku).strip(), []).append(
+            (when, float(quantity), str(number or "")))
+    for skus in grouped.values():
+        for moves in skus.values():
+            moves.sort(key=lambda m: m[0])
+    return grouped
+
+
+def compare_r01(cfg):
+    """เทียบกับ R01 ที่บอทเดิมเขียนขึ้น Firestore เช้านี้ (ไม่เทียบกับ Allstock.CSV เพราะบอทอื่นอาจเขียนทับ)"""
+    importer = load_r01_importer(cfg)
+    today = now_bkk().date()
+    cloud, skipped = {}, []
+    for branch in sorted(importer.AUTO_BRANCHES):
+        doc = read_r01_doc(importer, branch, ("data_json", "r01Version"))
+        moment = version_time(doc.get("r01Version", ""))
+        if not doc.get("data_json") or moment is None or moment.date() != today:
+            skipped.append(branch)
+            continue
+        try:
+            items = json.loads(doc["data_json"])
+        except ValueError:
+            raise AgentError(EXIT_GUARD, f"data_json ของ {branch}_r01 อ่านไม่ออก")
+        cloud[branch] = (items, moment.replace(tzinfo=None))
+    if not cloud:
+        raise AgentError(EXIT_GUARD, "ยังไม่มี R01 ของวันนี้บน Firestore ให้เทียบ (บอทเดิมยังไม่รันหรือล้ม)")
+    since = min(moment for _, moment in cloud.values()) - timedelta(hours=24)
+    target, count, move_rows, finished = export_r01(cfg, importer, moves_since=since)
+    branches, _ = importer.parse_file(str(target))
+    moves = group_moves(importer, move_rows)
+    until = finished.replace(tzinfo=None) + timedelta(minutes=1)
+    results = {branch: r01_compare.compare_branch(items, branches.get(branch, []), moves.get(branch, {}), moment, until)
+               for branch, (items, moment) in cloud.items()}
+    cloud_times = {branch: moment for branch, (_, moment) in cloud.items()}
+    report = cfg["out_dir"] / f"compare-r01-{datetime.now():%Y%m%d-%H%M%S}.txt"
+    report.write_text(r01_compare.report_text(results, cloud_times) + "\n", encoding="utf-8-sig")
+    code, notes = run_importer(cfg, True, cfg["r01_importer"], "auto-r01", extra=("--no-export",))
+    attention = bool(skipped or code or any(r01_compare.needs_attention(r) for r in results.values()))
+    lines = [f"{'⚠️' if attention else '✅'} Stock agent · เทียบ R01 · {host()}",
+             f"MSSQL {count:,} แถว เทียบกับ R01 ของบอทเดิม ({min(cloud_times.values()):%H:%M})",
+             *(r01_compare.branch_line(branch, result) for branch, result in results.items())]
+    if skipped:
+        lines.append(f"ข้าม (ยังไม่มี R01 ของวันนี้): {', '.join(skipped)}")
+    lines.append(f"รายละเอียด: {report}")
+    lines.append("ด่านของ auto-r01 (ซ้อม ไม่เขียน): " + ("ผ่าน" if code == 0 else f"ไม่ผ่าน (exit {code})"))
+    send_notice(cfg, "\n".join(lines + (notes if code else [])))
+    return code
+
+
 # ── ตรวจการตั้งค่า ───────────────────────────────────────────────────────────
 
 def check(cfg):
@@ -328,6 +540,11 @@ def check(cfg):
             log("⚠️ auto-r05 ตัวนี้เป็นรุ่นเก่า (การ์ด R05 บนเว็บจะไม่รู้ว่าตรวจแล้ว) ให้ใช้รุ่นใน repo")
     except AgentError as e:
         fail(e.code, str(e))
+    try:
+        load_r01_importer(cfg)
+        ok(f"บอท auto-r01: {cfg['r01_importer']}")
+    except AgentError as e:
+        fail(e.code, str(e))
     telegram_problem = notify.config_problem(cfg["telegram_token"], cfg["telegram_chat"])
     log(f"⚠️ Telegram: {telegram_problem}" if telegram_problem else "✅ ตั้งค่า Telegram แล้ว (ทดสอบด้วย notify-test)")
     try:
@@ -351,10 +568,12 @@ def check(cfg):
         ok(f"ล็อกอินเป็น {login} ฐานข้อมูล {database}")
         if is_sysadmin == 1 or is_owner == 1:
             fail(EXIT_CONFIG, "บัญชีนี้เป็น sysadmin/db_owner ต้องใช้บัญชีอ่านอย่างเดียว (create_stock_readonly.sql)")
-        for table in R05106_TABLES:
+        probes = [(t, "1 AS ok") for t in dict.fromkeys(R05106_TABLES + R01102_TABLES)]
+        probes += [(t, ", ".join(columns)) for t, columns in R01102_COLUMNS.items()]
+        for table, columns in probes:
             perms_sql = "SELECT " + ", ".join(_PERM.format(table=table, action=a) for a in ("INSERT", "UPDATE", "DELETE"))
             try:
-                db.select(connection, f"SELECT TOP (1) 1 AS ok FROM {table}")
+                db.select(connection, f"SELECT TOP (1) {columns} FROM {table}")
                 _, perms = db.select(connection, perms_sql)
             except db.DbError as e:
                 fail(EXIT_DB, f"อ่านตาราง {table} ไม่ได้: {e}")
@@ -386,6 +605,11 @@ def main(argv=None):
     mode = r05.add_mutually_exclusive_group()
     mode.add_argument("--compare", action="store_true", help="เทียบกับ CSV ของ ProMaxx ไม่เขียน")
     mode.add_argument("--dry-run", action="store_true", help="ให้ auto-r05 ตรวจด่าน ไม่เขียน")
+    r01 = commands.add_parser("r01", help="R01.102 (ยอดคงเหลือ)")
+    mode = r01.add_mutually_exclusive_group()
+    mode.add_argument("--compare", action="store_true", help="เทียบกับ R01 ที่บอทเดิมเขียนขึ้น Firestore ไม่เขียน")
+    mode.add_argument("--dry-run", action="store_true", help="ให้ auto-r01 ตรวจด่าน ไม่เขียน")
+    mode.add_argument("--late", action="store_true", help="เขียนแม้เลย 08:00 (IT ตัดสินใจเองเท่านั้น)")
     commands.add_parser("notify-test", help="ส่งข้อความทดสอบเข้า Telegram")
     args = parser.parse_args(argv)
 
@@ -396,6 +620,8 @@ def main(argv=None):
             return check(cfg)
         if args.command == "notify-test":
             return notify_test(cfg)
+        if args.command == "r01":
+            return compare_r01(cfg) if args.compare else job_r01(cfg, args.dry_run, args.late)
         if args.compare:
             return compare_r05(cfg)
         return job_r05(cfg, args.dry_run)
@@ -407,10 +633,13 @@ def main(argv=None):
         traceback.print_exc()
         code, message = EXIT_ERROR, f"ผิดพลาดที่ไม่คาดคิด: {type(e).__name__} (ดู log)"
     log(f"❌ {message}")
-    if args.command == "r05" and args.compare:
-        send_notice(cfg, f"❌ Stock agent · เทียบ R05 ไม่ได้ (exit {code}) · {host()}\n{message}")
-    elif args.command == "r05" and not args.dry_run:
-        send_notice(cfg, f"❌ Stock agent · R05 ล้ม (exit {code}) · {host()}\n{message}\n{FALLBACK}")
+    if args.command in ("r05", "r01"):
+        report = args.command.upper()
+        if args.compare:
+            send_notice(cfg, f"❌ Stock agent · เทียบ {report} ไม่ได้ (exit {code}) · {host()}\n{message}")
+        elif not args.dry_run:
+            fallback = R01_FALLBACK if args.command == "r01" else FALLBACK
+            send_notice(cfg, f"❌ Stock agent · {report} ล้ม (exit {code}) · {host()}\n{message}\n{fallback}")
     return code
 
 

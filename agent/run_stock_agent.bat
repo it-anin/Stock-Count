@@ -1,11 +1,14 @@
 @echo off
 REM ============================================================
-REM  Stock agent (MSSQL -> auto-r05). Called by Windows Task Scheduler.
-REM  Usage: run_stock_agent.bat check | r05 | r05 --compare | notify-test
+REM  Stock agent (MSSQL -> auto-r05 / auto-r01). Called by Windows Task Scheduler.
+REM  Usage: run_stock_agent.bat check | r05 | r05 --compare | r01 | r01 --compare | notify-test
 REM  KEEP THIS FILE PURE ASCII: Thai text in a .bat breaks cmd.exe.
 REM  Documentation (Thai): README.md
 REM ============================================================
 set "LOG=%~dp0stock_agent.log"
+REM r01 has its own log: two tasks can run at once after a late boot, and cmd.exe
+REM cannot open one log twice (the second task would not run, with no Telegram).
+if /i "%~1"=="r01" set "LOG=%~dp0stock_agent_r01.log"
 REM --- log rotation: must happen before the >> handle is opened ---
 if exist "%LOG%" (
   for %%F in ("%LOG%") do if %%~zF GTR 2097152 (

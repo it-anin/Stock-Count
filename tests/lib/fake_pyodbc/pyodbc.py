@@ -6,6 +6,7 @@
 import json
 import os
 import re
+from datetime import datetime
 from decimal import Decimal
 
 
@@ -42,7 +43,11 @@ def connect(connection_string, autocommit=False, timeout=0):
 
 
 def _value(v):
-    return Decimal(v["$dec"]) if isinstance(v, dict) and "$dec" in v else v
+    if isinstance(v, dict) and "$dec" in v:
+        return Decimal(v["$dec"])
+    if isinstance(v, dict) and "$dt" in v:
+        return datetime.fromisoformat(v["$dt"])
+    return v
 
 
 class _Connection:
@@ -68,10 +73,15 @@ class _Cursor:
         s = self.scenario
         if s.get("query_error"):
             raise Error(s["query_error"])
-        top = re.search(r"SELECT TOP \(1\) 1 AS ok FROM (\w+)", sql)
-        if top:
-            if top.group(1) in s.get("missing_tables", []):
-                raise Error(f"[42S02] Invalid object name '{top.group(1)}'. (208)")
+        top = re.fullmatch(r"SELECT TOP \(1\) ([\w ,]+) FROM (\w+)", sql.strip())
+        if top:   # ตรวจสิทธิ์อ่าน: ทั้งตาราง (1 AS ok) หรือเฉพาะคอลัมน์
+            columns, table = [c.strip() for c in top.group(1).split(",")], top.group(2)
+            if table in s.get("missing_tables", []):
+                raise Error(f"[42S02] Invalid object name '{table}'. (208)")
+            denied = s.get("denied_columns", {}).get(table)
+            if denied in columns:
+                raise Error(f"[42000] The SELECT permission was denied on the column '{denied}' "
+                            f"of the object '{table}'. (230)")
             return self._set(["ok"], [[1]])
         if "SUSER_SNAME" in sql:
             return self._set(["login_name", "db_name", "is_sysadmin", "is_owner"],
@@ -80,6 +90,9 @@ class _Cursor:
             table = re.search(r"OBJECT_ID\('(\w+)'\)", sql).group(1)
             can = 1 if table in s.get("writable_tables", []) else 0
             return self._set(["can_INSERT", "can_UPDATE", "can_DELETE"], [[can, can, can]])
+        if "CF_TRANDATE" in sql:   # รายการเคลื่อนไหวของ R01 (ตอน --compare)
+            return self._set(["CF_WNAME", "CF_ITEMID", "CF_TRANDATE", "CF_TRANNO", "CF_QUANTITY"],
+                             [[_value(v) for v in row] for row in s.get("moves", [])])
         return self._set(s["columns"], [[_value(v) for v in row] for row in s["rows"]])
 
     def _set(self, columns, rows):

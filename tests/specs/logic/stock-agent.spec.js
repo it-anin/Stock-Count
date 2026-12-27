@@ -148,8 +148,10 @@ print(json.dumps({'tables': list(R05106_TABLES), 'sql': R05106_SQL, 'report': ch
 `;
   const out = JSON.parse(execFileSync(findPython(), ['-B', '-X', 'utf8', '-c', code], { encoding: 'utf8' }));
   // ตารางที่ check ตรวจ = ตารางที่สคริปต์ให้สิทธิ์ (ไม่ตรง = check ผ่านแต่ query ใช้จริงล้ม หรือกลับกัน)
+  // สคริปต์มีตารางของ R01 ต่อท้าย (ส่วน R01 ตรวจใน stock-agent-r01.spec.js)
   const grants = fs.readFileSync(path.join(AGENT_DIR, 'create_stock_readonly.sql'), 'utf8');
-  expect([...grants.matchAll(/GRANT SELECT ON OBJECT::dbo\.(\w+)/g)].map((m) => m[1])).toEqual(TABLES);
+  expect([...grants.matchAll(/GRANT SELECT ON OBJECT::dbo\.(\w+)\s+TO/g)].map((m) => m[1]).slice(0, TABLES.length))
+    .toEqual(TABLES);
   expect(out.tables).toEqual(TABLES);
   expect(out.sql).not.toContain('//');
   expect(out.sql).not.toContain('<filter');

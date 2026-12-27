@@ -3,5 +3,7 @@
 # ไฟล์ CSV ที่ดึงจาก MSSQL และผลเทียบ (ข้อมูลจริง) · log เฉพาะเครื่อง
 out/
 stock_agent.log
+stock_agent_r01.log
 stock_agent.log.1
+stock_agent_r01.log.1
 __pycache__/
