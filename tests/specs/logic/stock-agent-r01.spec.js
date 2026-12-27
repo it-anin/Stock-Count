@@ -225,6 +225,9 @@ print(json.dumps({'columns': top_level_aliases(q.R01102_SQL), 'subquery': condit
   expect(out.subquery).toHaveLength(11);
   expect(out.moves).toEqual(out.subquery);
   expect(out.moves_sql).toContain("H.TRANDATE >= CONVERT(datetime, '2026-01-02T03:04:05', 126)");
+  // เวลาที่ใบมีผล = เวลาอนุมัติเมื่อหลังวันที่เอกสาร · ดึงใบเก่าที่เพิ่งอนุมัติด้วย
+  expect(out.moves_sql).toContain('CASE WHEN H.DATEAPPROVE > H.TRANDATE THEN H.DATEAPPROVE ELSE H.TRANDATE END AS datetime) AS CF_EFFECTIVE');
+  expect(out.moves_sql).toContain("OR H.DATEAPPROVE >= CONVERT(datetime, '2026-01-02T03:04:05', 126)");
 
   // ตารางทุกตัวที่รายงานอ่านต้องได้สิทธิ์ และคอลัมน์ของตารางเอกสารต้องอยู่ในรายการที่ GRANT
   expect(out.tables.filter((t) => !out.full.includes(t) && !(t in out.granted))).toEqual([]);
@@ -300,6 +303,31 @@ test('compare: ต่างแค่เคลื่อนไหวหลัง�
   const text = onlyMessage();
   expect(text.startsWith('✅')).toBe(true);
   expect(text).toContain('SRC 1 · ยอดต่าง 1 (เคลื่อนไหวหลังบอทเดิม 1)');
+});
+
+test('compare: ใบลงวันที่ย้อนหลังอนุมัติหลังบอทเดิม → เคลื่อนไหวหลังบอทเดิม · อนุมัติก่อน → อธิบายไม่ได้', async () => {
+  // SRC 27/12/2026: ใบปรับปรุงลงวันที่ 26/12 อนุมัติ 08:53 หลังบอทเดิม (07:31) เทียบตอน 21:43
+  const cloud = docs(TODAY, '07:31', { items: {
+    SRC: [item('C-1', 9.5)],                  // SQL 5.5 = ใบปรับลด 4 อนุมัติเช้านี้
+    KKL: [item('K-1', 2), item('K-2', -2)],   // SQL 4 = ใบ +2 อนุมัติเมื่อวาน บอทเดิมควรนับไปแล้ว
+    SSS: [item('S-1', 1)],                    // SQL 3 = ขาย -1 เช้านี้ กับใบเก่า +3 ที่อนุมัติ 08:00
+  } });
+  const moves = [
+    ['Front Store', 'C-1', dt(YESTERDAY, '14:45'), 'ORDS54', { $dec: '-4' }, dt(TODAY, '08:53')],
+    ['Main KKL', 'K-1', dt(YESTERDAY, '14:45'), 'IRPS54', { $dec: '2' }, dt(YESTERDAY, '16:54')],
+    ['Main SSS', 'S-1', dt(TODAY, '07:45'), 'ORCM7', { $dec: '-1' }],
+    ['Main SSS', 'S-1', dt(YESTERDAY, '10:00'), 'IRPS55', { $dec: '3' }, dt(TODAY, '08:00')],
+  ];
+  const s = setup({ cloud, db: { moves }, now: at(TODAY, '21:43') });
+  const r = await run(s, 'r01', '--compare');
+  expect(r.code, r.out).toBe(0);
+  const text = onlyMessage();
+  expect(text).toContain('SRC 1 · ยอดต่าง 1 (เคลื่อนไหวหลังบอทเดิม 1)');
+  expect(text).toContain('SSS 1 · ยอดต่าง 1 (เคลื่อนไหวหลังบอทเดิม 1)');
+  expect(text).toContain('KKL 2 · ยอดต่าง 1 (อธิบายไม่ได้ 1) · ดู K-1');
+  const report = reportText(s);
+  expect(report).toContain(`08:53 -4 ORDS54 (ลงวันที่ ${YESTERDAY.slice(8)}/${YESTERDAY.slice(5, 7)})`);
+  expect(report).toMatch(/07:45 -1 ORCM7\r?\n/);   // ใบที่ไม่ได้อนุมัติทีหลังไม่ต้องบอกวันที่ซ้ำ
 });
 
 test('compare: ต่างแค่ธง nc หรือแค่เอกสารล่วงหน้า → ยังต้องเตือน ⚠️', async () => {
@@ -514,7 +542,7 @@ from datetime import datetime as d
 sys.path.insert(0, ${JSON.stringify(AGENT_DIR)})
 import r01_compare as c
 t0 = d(2026, 1, 5, 7, 31); until = d(2026, 1, 5, 7, 41)
-m = lambda h, mi, q, day=5: (d(2026, 1, day, h, mi), q, '')
+m = lambda h, mi, q, day=5: (d(2026, 1, day, h, mi), q, '', d(2026, 1, day, h, mi))
 cases = {
   'suffix': c.explain(3.0, [m(7, 25, 9), m(7, 32, 1), m(7, 35, 2)], t0, until),
   'not_suffix': c.explain(1.0, [m(7, 32, 1), m(7, 35, 2)], t0, until),

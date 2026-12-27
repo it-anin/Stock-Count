@@ -64,7 +64,8 @@ GO
 
 -- ตารางเอกสาร (มียอดขาย ลูกค้า ราคา) ให้อ่านเฉพาะคอลัมน์ที่ใช้คิดยอดคงเหลือเท่านั้น
 GRANT SELECT ON OBJECT::dbo.TRANS (SYSTRANNO, TRANNO, TRANDATE, SYSVOUCHERID, SYSBRANCHID, SYSWAREHOUSEID,
-                                   FCANCEL, FAPPROVE, FTaxInvoiceReplacement, FVoidTaxInvoice) TO [stock_readonly];
+                                   FCANCEL, FAPPROVE, FTaxInvoiceReplacement, FVoidTaxInvoice,
+                                   DATEAPPROVE) TO [stock_readonly];   -- เวลาอนุมัติ ใช้ตอน r01 --compare
 GRANT SELECT ON OBJECT::dbo.TRANDETAILITEM (SYSTRANNO, SYSITEMID, BASEQUANTITY, FPROCESS) TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.VOUCHER (SYSVOUCHERID, FSTOCKMAIN) TO [stock_readonly];
 GO

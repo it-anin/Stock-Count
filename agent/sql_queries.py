@@ -317,19 +317,21 @@ R01102_TABLES = ("ITEMS", "ITEMUNIT", "UNITNAME", "ITEMPRICELEVEL", "ITEMPRICELE
 # ตารางเอกสาร (มีข้อมูลขาย/รับสินค้า) ให้สิทธิ์เฉพาะคอลัมน์ที่ query ใช้
 R01102_COLUMNS = {
     "TRANS": ("SYSTRANNO", "TRANNO", "TRANDATE", "SYSVOUCHERID", "SYSBRANCHID", "SYSWAREHOUSEID",
-              "FCANCEL", "FAPPROVE", "FTaxInvoiceReplacement", "FVoidTaxInvoice"),
+              "FCANCEL", "FAPPROVE", "FTaxInvoiceReplacement", "FVoidTaxInvoice", "DATEAPPROVE"),
     "TRANDETAILITEM": ("SYSTRANNO", "SYSITEMID", "BASEQUANTITY", "FPROCESS"),
     "VOUCHER": ("SYSVOUCHERID", "FSTOCKMAIN"),
 }
 
 # รายการเคลื่อนไหวตั้งแต่เวลาที่กำหนด ใช้ตอน r01 --compare เท่านั้น
 # เงื่อนไขต้องเหมือน subquery CF_QUANTITY ด้านบนทุกข้อ (เทสตรวจ)
+# CF_EFFECTIVE = เวลาที่ใบเริ่มมีผลต่อยอด: รายงานนับเฉพาะใบที่อนุมัติแล้ว ใบลงวันที่ย้อนหลังจึงมีผลตอนอนุมัติ
 R01102_MOVES_SQL = """
 SELECT WAREHOUSE.NAME AS CF_WNAME,
        ITEMS.ITEMID AS CF_ITEMID,
        CAST(H.TRANDATE AS datetime) AS CF_TRANDATE,
        H.TRANNO AS CF_TRANNO,
-       D.BASEQUANTITY * V.FSTOCKMAIN AS CF_QUANTITY
+       D.BASEQUANTITY * V.FSTOCKMAIN AS CF_QUANTITY,
+       CAST(CASE WHEN H.DATEAPPROVE > H.TRANDATE THEN H.DATEAPPROVE ELSE H.TRANDATE END AS datetime) AS CF_EFFECTIVE
 FROM TRANS H, TRANDETAILITEM D, VOUCHER V, ITEMS, WAREHOUSE
 WHERE ( H.SYSVOUCHERID = V.SYSVOUCHERID ) AND
       ( H.SYSTRANNO = D.SYSTRANNO ) AND
@@ -342,7 +344,7 @@ WHERE ( H.SYSVOUCHERID = V.SYSVOUCHERID ) AND
       ( D.SYSITEMID = ITEMS.SYSITEMID ) AND
       ( H.SYSBRANCHID = WAREHOUSE.SYSBRANCHID) AND
       ( H.SYSWAREHOUSEID = WAREHOUSE.SYSWAREHOUSEID) AND
-      ( H.TRANDATE >= CONVERT(datetime, '{since}', 126) )
+      ( H.TRANDATE >= CONVERT(datetime, '{since}', 126) OR H.DATEAPPROVE >= CONVERT(datetime, '{since}', 126) )
 """
 
 

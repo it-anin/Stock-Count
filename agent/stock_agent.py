@@ -460,14 +460,14 @@ def job_r01(cfg, dry_run, late):
 
 
 def group_moves(importer, rows):
-    """แถวของ R01102_MOVES_SQL → {สาขา: {SKU: [(เวลา, จำนวน, เลขเอกสาร)] เรียงตามเวลา}}"""
+    """แถวของ R01102_MOVES_SQL → {สาขา: {SKU: [(เวลาที่มีผล, จำนวน, เลขเอกสาร, วันที่เอกสาร)] เรียงตามเวลาที่มีผล}}"""
     grouped = {}
-    for wname, sku, when, number, quantity in rows:
+    for wname, sku, dated, number, quantity, effective in rows:
         branch = importer.BRANCH_MAP.get(importer.norm(wname or ""))
-        if branch is None or when is None or quantity is None:
+        if branch is None or effective is None or quantity is None:
             continue
         grouped.setdefault(branch, {}).setdefault(str(sku).strip(), []).append(
-            (when, float(quantity), str(number or "")))
+            (effective, float(quantity), str(number or ""), dated or effective))
     for skus in grouped.values():
         for moves in skus.values():
             moves.sort(key=lambda m: m[0])

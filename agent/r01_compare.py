@@ -2,9 +2,12 @@
 """เทียบยอด R01 ที่ดึงจาก MSSQL กับยอดที่บอทเดิมเขียนขึ้น Firestore (ช่วงทดลอง ไม่เขียนอะไร)
 
 สองฝั่งดึงคนละเวลา ยอดต่างกันได้ตามปกติ จึงแยกด้วยรายการเคลื่อนไหวของ SKU นั้นว่า
-  moved    ต่างเพราะมีรายการหลังบอทเดิมอัป (ผลรวมช่วงท้ายของรายการที่เรียงตามเวลา)
+  moved    ต่างเพราะมีใบที่เริ่มมีผลหลังบอทเดิมอัป (ผลรวมช่วงท้ายของรายการที่เรียงตามเวลาที่มีผล)
   future   ลงตัวเมื่อรวมเอกสารลงวันที่ล่วงหน้า = รายงานของ ProMaxx น่าจะกรอง "ถึงวันนี้"
   unknown  อธิบายไม่ได้ ต้องไล่ดู
+
+เวลาที่มีผล = เวลาอนุมัติเมื่อหลังวันที่เอกสาร (CF_EFFECTIVE ของ R01102_MOVES_SQL): รายงานนับเฉพาะใบอนุมัติแล้ว
+ใบลงวันที่ย้อนหลังแต่อนุมัติหลังบอทเดิมจึงเป็น moved (SRC 27/12/2026: ใบปรับปรุงลงวันที่ 26/12 อนุมัติ 08:53)
 """
 from datetime import datetime, time, timedelta
 
@@ -25,16 +28,16 @@ def _num(value):
 
 
 def explain(diff, moves, t0, until):
-    """diff = SQL − Firestore · moves = [(เวลา, จำนวน, เลขเอกสาร)] เรียงตามเวลา
+    """diff = SQL − Firestore · moves = [(เวลาที่มีผล, จำนวน, เลขเอกสาร, วันที่เอกสาร)] เรียงตามเวลาที่มีผล
     t0 = เวลาที่บอทเดิมอัป · until = เวลาที่ดึงรายงานเสร็จ"""
     tomorrow = datetime.combine(t0.date() + timedelta(days=1), time())
-    recent = [q for when, q, _ in moves if t0 - MARGIN <= when <= until]
+    recent = [q for when, q, *_ in moves if t0 - MARGIN <= when <= until]
     sums = [0.0]
     for q in reversed(recent):
         sums.append(sums[-1] + q)
     if any(same(diff, s) for s in sums):
         return "moved"
-    future = sum(q for when, q, _ in moves if when >= tomorrow)
+    future = sum(q for when, q, *_ in moves if when >= tomorrow)
     if future and any(same(diff, s + future) for s in sums):
         return "future"
     return "unknown"
@@ -54,7 +57,7 @@ def compare_branch(cloud_items, sql_items, moves_by_sku, t0, until):
         kind = explain(diff, moves, t0, until)
         if b is None:
             kind = "unknown"      # มีบน Firestore แต่รายงานไม่มีแล้ว เวลาที่ต่างกันอธิบายไม่ได้
-        elif a is None and not any(t0 - MARGIN <= when <= until for when, _, _ in moves):
+        elif a is None and not any(t0 - MARGIN <= when <= until for when, *_ in moves):
             kind = "unknown"      # แถวใหม่ที่ไม่มีความเคลื่อนไหวรองรับ
         diffs.append({"sku": sku, "name": (b or a).get("productName", ""),
                       "cloud": None if a is None else _qty(a), "sql": None if b is None else _qty(b),
@@ -102,8 +105,9 @@ def report_text(results, cloud_times):
         for d in sorted(result["diffs"], key=lambda d: (d["kind"] == "moved", d["sku"])):
             lines.append(f"  {KIND_TH[d['kind']]} · {d['sku']} {d['name']} · Firestore {_num(d['cloud'])} "
                          f"→ SQL {_num(d['sql'])} (ต่าง {d['diff']:+g})")
-            for when, qty, number in d["moves"][-10:]:
-                lines.append(f"      {when:%d/%m %H:%M} {qty:+g} {number}")
+            for when, qty, number, dated in d["moves"][-10:]:
+                note = "" if dated.date() == when.date() else f" (ลงวันที่ {dated:%d/%m})"
+                lines.append(f"      {when:%d/%m %H:%M} {qty:+g} {number}{note}")
         for sku, before, after in result["nc"]:
             lines.append(f"  ธง nc ต่าง · {sku} · Firestore {before} → SQL {after}")
         if result["names"]:
