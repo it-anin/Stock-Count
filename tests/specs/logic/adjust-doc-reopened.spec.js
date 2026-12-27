@@ -147,7 +147,7 @@ test('แถว ↺ แก้จำนวนไม่ได้ · Export ไม�
     const text = window.__exports.length ? await window.__exports[window.__exports.length - 1].text() : null;
     return { text, toasts: window.__toasts };
   });
-  expect(out.text).toBe('N-SHORT\t3\t\t\t\t\t\t\t\t\r\n');
+  expect(out.text).toBe('BN-SHORT\t3\t\t\t\t\t\t\t\t\r\n');   // คอลัมน์แรก = บาร์โค้ดหน่วยเล็กสุด
   expect(out.toasts.some((t) => t.startsWith('Export ORDS 1 รายการ (Text) สำเร็จ'))).toBe(true);
   expect(out.toasts.find((t) => t.startsWith('⚠️'))).toBe('⚠️ 3 รายการไม่อยู่ในไฟล์ (รอรีเช็คหลัง ↺ 3)');
   expect(await app.page.evaluate(() => window.__marked)).toEqual([]);
