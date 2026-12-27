@@ -177,7 +177,8 @@ Register-ScheduledTask -TaskName "StockAgentR01" -Action $A -Trigger $T -Setting
 
 ### สลับใช้จริง (หลังผ่านเกณฑ์)
 
-1. เช็กว่าไม่มีระบบอื่นอ่าน `Desktop\run-upload-stock\Allstock.CSV` ที่ `AutoR01-CycleCount` สร้าง (agent เขียนไฟล์ของตัวเองใน `out\` เท่านั้น)
+1. เช็กว่าไม่มีระบบอื่นอ่าน `Desktop\run-upload-stock\Allstock.CSV` ที่ `AutoR01-CycleCount` สร้าง (agent เขียนไฟล์ของตัวเองใน `out\` เท่านั้น · `r01102-bot` ก็ส่งออกไฟล์ชื่อนี้ลงโฟลเดอร์เดียวกัน)
+   และตรวจเงื่อนไขของ `r01102-bot\flows\r01_102_firestore.yaml` (Task `BOTR01102-CycleCount`) ซึ่งเขียน `{สาขา}_r01` ได้เหมือนกัน
 2. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:30 แล้วปิด (ไม่ลบ) Task เดิม ทำสองคำสั่งต่อกันในรอบเดียว:
 
 ```powershell
