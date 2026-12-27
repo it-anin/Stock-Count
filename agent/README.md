@@ -23,8 +23,7 @@ MSSQL ของ ProMaxx (บัญชี stock_readonly อ่านอย่า
 
 ### 2. ก๊อปไฟล์
 
-ดาวน์โหลด ZIP ของ repo จาก GitHub (ถ้ายังไม่ merge เข้า main ให้เลือกบรานช์ `claude/amazing-brahmagupta-b65tg0` ก่อน)
-แล้วก๊อป **สองโฟลเดอร์** ไปไว้ที่ใหม่:
+ดาวน์โหลด ZIP ของบรานช์ `main` จาก GitHub แล้วก๊อป **สองโฟลเดอร์** ไปไว้ที่ใหม่:
 
 ```
 C:\Users\AninMainPC\Automation\stock-agent\
@@ -147,6 +146,31 @@ Set-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T
 
 **หลังอัปเดต ProMaxx:** agent ไม่ได้คลิกหน้าจอ แต่โครงฐานข้อมูลหรือตัวรายงานยังเปลี่ยนได้
 ให้ export R05.106 เองหนึ่งครั้งลง `run-upload-stock` แล้วรัน `py .\stock_agent.py r05 --compare`
+
+## อัปเดตโค้ดบน BIGYAMAINPC
+
+วางทั้งก้อนใน PowerShell · ดึง `agent` และ `auto-r05` จาก `main` ทับของ stock-agent แล้วรัน `check`
+(`.env`, log และ `out\` ไม่อยู่ใน ZIP จึงไม่ถูกแตะ)
+
+```powershell
+& {
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $root = 'C:\Users\AninMainPC\Automation\stock-agent'
+  if (-not (Test-Path "$root\agent\.env")) { throw "ไม่พบ $root\agent\.env ตรวจ path ก่อน" }
+  $tmp = Join-Path $env:TEMP ('stock-agent-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  New-Item -ItemType Directory -Path $tmp | Out-Null
+  Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/it-anin/Stock-Count/archive/refs/heads/main.zip' -OutFile "$tmp\main.zip"
+  Expand-Archive -Path "$tmp\main.zip" -DestinationPath $tmp
+  Copy-Item -Path "$tmp\Stock-Count-main\agent\*" -Destination "$root\agent" -Force
+  Copy-Item -Path "$tmp\Stock-Count-main\auto-r05\*" -Destination "$root\auto-r05" -Force
+  Remove-Item -Path $tmp -Recurse -Force
+  py "$root\agent\stock_agent.py" check
+}
+```
+
+`check` ต้องจบด้วย `ผลตรวจ: ผ่านทั้งหมด`
 
 ## คำสั่งและ exit code
 
