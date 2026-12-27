@@ -124,6 +124,47 @@ test.describe('ใบ 📦 — ประวัติปรับปรุงซ�
     await closeApp(A);
   });
 
+  // ประวัติข้ามรอบนับ (27 ธ.ค. 2026 · ADJUST_DOC_HISTORY_ARCHIVE) — logic ล้วนอยู่ที่ specs/logic/adjust-doc-history-rounds.spec.js
+  test('★ A ส่งออก → เริ่มนับใหม่ → B เห็นของรอบก่อนใน "ทั้งหมด" (อ่านอย่างเดียว) → B ส่งออกรอบใหม่ → ของเก่าไม่หาย (SRC_adjarchive ผ่าน firestore.rules จริง)', async ({ browser }) => {
+    const A = await bootFreshCount(browser, { role: 'pharmacist', user: 'PharmA', mode: 'desktop' });
+    await seedItems(PROJECT_ID, 'SRC', A.epoch, SKUS.map((sku) => ({ sku, ...DIRECT })));
+    const B = await bootJoinCount(browser, { role: 'pharmacist', user: 'PharmB', mode: 'desktop', expectEpoch: A.epoch });
+    for (const m of [A, B]) await prep(m);
+    const archive = async () => { const d = await getDoc(PROJECT_ID, 'stock_sessions/SRC_adjarchive'); return d && Object.fromEntries(Object.entries(JSON.parse(d.rounds_json)).map(([r, es]) => [r, es.map((e) => e.no)])); };
+    const lines = (page) => page.evaluate(() => [...document.querySelectorAll('#adjHistBody > tr')].map((tr) => (tr.classList.contains('adj-hist-round') ? '##' : tr.dataset.no ? `${tr.dataset.no}|${tr.querySelectorAll('button').length}` : tr.textContent.trim())));
+
+    await openPopup(A.page);
+    await doExport(A.page, 'ORDSOLD');
+    await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjarchive', (d) => !!d);
+    expect(await archive()).toEqual({ [A.epoch]: ['ORDSOLD'] });
+
+    await A.page.evaluate(async () => { const orig = window.prompt; window.prompt = () => CLEAR_PIN; try { await startNewCount(); } finally { window.prompt = orig; } });
+    const epoch2 = await A.page.evaluate(() => _countResetAt);
+    expect(epoch2).not.toBe(A.epoch);
+    await B.page.waitForFunction((e) => _countResetAt === e, epoch2, { timeout: 20000, polling: 100 });
+
+    // B: รอบนี้ว่าง · "ทั้งหมด" เห็นของรอบก่อน ไม่มีปุ่ม ↩
+    await B.page.evaluate(() => openAdjHistPopup());
+    await B.page.waitForFunction(() => _adjHistAll && _adjHistAll.rounds && Object.keys(_adjHistAll.rounds).length === 1, null, { timeout: 20000, polling: 100 });
+    expect(await B.page.evaluate(() => _adjHistEntries())).toEqual([]);
+    await B.page.evaluate(() => document.querySelector('#adjHistScope button[data-scope="all"]').click());
+    expect(await lines(B.page)).toEqual(['##', 'ORDSOLD|0']);
+    await B.page.evaluate(() => closeAdjHistPopup());
+
+    // รอบใหม่นับได้ไม่ตรงอีก → B ส่งออก → ประวัติหลักเหลือเฉพาะรอบใหม่ · สะสมมีครบ
+    await seedItems(PROJECT_ID, 'SRC', epoch2, SKUS.map((sku) => ({ sku, ...DIRECT })));
+    await B.page.waitForFunction((skus) => skus.every((s) => state.scanData.get(s)?.status === 'stock_adjustment'), SKUS, { timeout: 20000, polling: 100 });
+    await openPopup(B.page);
+    expect(await tableSkus(B.page)).toEqual(ids(1, 2));                                   // ของรอบก่อนไม่ซ่อนแถว
+    await doExport(B.page, 'ORDSNEW');
+    await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist', (d) => d && d.countResetAt === epoch2);
+    expect((await histDoc()).entries.map((e) => e[0])).toEqual(['ORDSNEW']);
+    expect(await archive()).toEqual({ [A.epoch]: ['ORDSOLD'], [epoch2]: ['ORDSNEW'] });
+
+    await closeApp(B);
+    await closeApp(A);
+  });
+
   // แถวที่แก้เป็น 0 อยู่ท้ายตาราง (25 ธ.ค. 2026 · ADJUST_DOC_ZERO_LAST) — เคส SRC: แถว 0 ค้างหน้า 1 จนกด Export Text ได้น้อยลงเรื่อยๆ · logic ล้วนอยู่ที่ specs/logic/adjust-doc-zero-last.spec.js
   test('★ A พิมพ์ 0 สองแถวแรก (แถวไม่ขยับ) → ซิงก์ → B เปิดแล้วแถว 0 อยู่ท้ายตาราง กดซ้ำที่หน้า 1 ส่งครบทุกรายการ → A เปิดใหม่เหลือแต่แถว 0', async ({ browser }) => {
     const A = await bootFreshCount(browser, { role: 'pharmacist', user: 'PharmA', mode: 'desktop' });
