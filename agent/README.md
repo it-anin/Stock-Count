@@ -177,14 +177,10 @@ Register-ScheduledTask -TaskName "StockAgentR01" -Action $A -Trigger $T -Setting
 
 ### สลับใช้จริง (หลังผ่านเกณฑ์)
 
-1. ปิด (ไม่ลบ) Task `BOTR01102-CycleCount` ซึ่งเป็นบอทของอีกโปรเจกต์ที่เลิกใช้แล้ว แต่มีขั้นเขียน `{สาขา}_r01` ได้ (ปิดได้เลย ไม่ต้องรอผ่านเกณฑ์):
-
-```powershell
-Disable-ScheduledTask -TaskName "BOTR01102-CycleCount"
-```
-
-2. เช็กว่าไม่มีคนหรือระบบอื่นใช้ `Desktop\run-upload-stock\Allstock.CSV` เพราะ agent เขียนไฟล์ของตัวเองใน `out\` เท่านั้น
-3. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:30 แล้วปิด (ไม่ลบ) Task เดิม ทำสองคำสั่งต่อกันในรอบเดียว:
+1. เช็กว่าไม่มีคนหรือระบบอื่นใช้ `Desktop\run-upload-stock\Allstock.CSV` เพราะ agent เขียนไฟล์ของตัวเองใน `out\` เท่านั้น
+2. เช็กว่าเว็บ sale support ไม่ได้พึ่ง `r01102-bot`: บอทนี้อัป `Allstock.CSV` เข้าตาราง `stock` บน Supabase ด้วย (ทั้ง Task `BOTR01102-CycleCount` และ `BOTR01102_Allstock`) ซึ่ง agent นี้ไม่ทำ
+   ถ้าเว็บนั้นใช้ตาราง `stock` ต้องมี `stock-agent.mjs` ของ `anin_sale_support` รันอยู่ก่อน
+3. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:30 แล้วปิด (ไม่ลบ) Task เดิมทั้งสอง ทำต่อกันในรอบเดียว (`BOTR01102-CycleCount` จะเลิกใช้ และมีขั้นเขียน `{สาขา}_r01` ได้เหมือนกัน):
 
 ```powershell
 $Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
@@ -192,6 +188,7 @@ $A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r01
 $T = New-ScheduledTaskTrigger -Daily -At "07:30"
 Set-ScheduledTask -TaskName "StockAgentR01" -Action $A -Trigger $T
 Disable-ScheduledTask -TaskName "AutoR01-CycleCount"
+Disable-ScheduledTask -TaskName "BOTR01102-CycleCount"
 ```
 
 4. เช้าแรกต้องมีข้อความ ✅ และในหน้าเว็บ R01 เป็นเวลาเช้าวันนั้น
