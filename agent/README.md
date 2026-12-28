@@ -1,7 +1,7 @@
 # Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV
 
 **สถานะ**
-- เฟส 1a (R05.106 ตารางบาร์โค้ด): ใช้จริงตั้งแต่ 27 ธ.ค. 2026 (Task `StockAgentR05` 07:00 · `BOT05106` ยังรันเป็นตัวสำรอง)
+- เฟส 1a (R05.106 ตารางบาร์โค้ด): ใช้จริงตั้งแต่ 27 ธ.ค. 2026 (Task `StockAgentR05` 07:00 · [ปิด `BOT05106` แล้ว](#bot05106-ปิดแล้ว-28-ธค-2026) 28 ธ.ค. 2026)
 - เฟส 2 (R01.102 ยอดคงเหลือ): อยู่[ช่วงเทียบ](#r01102-ยอดคงเหลือ-เฟส-2)กับฐานข้อมูลจริง ยังไม่ได้ใช้จริง (เทียบผ่านครั้งแรก 27 ธ.ค. 2026)
 
 รันบน BIGYAMAINPC (เครื่องที่มี SQL Server ของ ProMaxx)
@@ -42,7 +42,7 @@ C:\Users\AninMainPC\Automation\stock-agent\
 ```
 
 ก๊อปรุ่นใหม่ทับได้ ไฟล์ `.env` ของคุณไม่อยู่ใน ZIP จึงไม่ถูกทับ
-บนเครื่องมี `Automation\auto-r05` อีกชุดที่ `BOT05106` เรียกใช้อยู่ ไม่ต้องแตะ (คนละชุดกับใน `stock-agent`)
+บนเครื่องมี `Automation\auto-r05` อีกชุดที่ `BOT05106` เคยเรียก เก็บไว้เผื่อเปิดบอทกลับ ไม่ต้องแตะ (คนละชุดกับใน `stock-agent`)
 
 ### 3. ติดตั้ง pyodbc
 
@@ -78,56 +78,34 @@ Get-Content .\stock_agent.log -Tail 20 -Encoding UTF8
 
 ต้องเห็น `using "C:\Users\AninMainPC\AppData\Local\Programs\Python\Python313\python.exe"` และ `ผลตรวจ: ผ่านทั้งหมด`
 
-## ช่วงทดลอง: เทียบผลก่อนใช้จริง
-
-CSV ของ ProMaxx ที่ใช้เทียบคือ `Desktop\run-upload-stock\R05.106.CSV` ที่ `BOT05106` export ราว 07:55
-ลองเองครั้งแรกหลังเวลานั้น:
-
-```powershell
-py .\stock_agent.py r05 --compare
-```
-
-คำสั่งนี้ **ไม่เขียน Firestore** · ส่งผลเข้า Telegram และเขียนรายละเอียดที่ `out\compare-*.txt`
-
-ตั้งให้เทียบทุกวัน 08:15 (หลัง `BOT05106`):
-
-```powershell
-$Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
-$A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r05 --compare" -WorkingDirectory $Root
-$T = New-ScheduledTaskTrigger -Daily -At "08:15"
-$S = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
-       -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 20)
-Register-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T -Settings $S `
-       -Description "Stock agent: R05 จาก MSSQL (ช่วงเทียบ)" -Force
-```
-
-**เกณฑ์ผ่าน (ติดกัน 3 วัน):** ข้อความ Telegram ต้องมีทั้งสองอย่าง
-- `ตรงกันทุกบาร์โค้ด · ลำดับแถวตรงกัน`
-- `✅ เนื้อหาเหมือนเดิมทุกไบต์` = ผลจาก MSSQL เท่ากับที่ `BOT05106` เขียนขึ้น Firestore ตอน 07:55
-
-ถ้าขึ้น ⚠️ ให้เปิดไฟล์ `out\compare-*.txt` · ความต่างที่ปกติได้คือมีคนแก้สินค้าใน ProMaxx หลังเวลาของไฟล์ CSV
-ความต่างอื่น หรือไม่มีบรรทัด `เนื้อหาเหมือนเดิม` ให้ส่งข้อความนั้นมาตรวจก่อนสลับ
-
-## สลับใช้จริง (หลังผ่านเกณฑ์)
-
-ตอนนี้ `BOT05106` ทำ 3 อย่างต่อกันราว 07:55 (ดูได้ใน `promaxx-bot\logs\bot.log`):
-
-1. export `R05.106.CSV` ลง `Desktop\run-upload-stock`
-2. อัป Supabase ให้โปรเจกต์ `anin_sale_support`
-3. เรียก `C:\Users\AninMainPC\Automation\auto-r05\run_auto_r05.bat` เขียน Firestore
-
-การสลับคือให้ agent เขียนก่อน แล้ว**ปล่อย `BOT05106` ไว้เป็นตัวสำรองอัตโนมัติ** (ไม่ต้องแก้บอท):
+## ตั้ง Task R05 ทุกวัน 07:00
 
 ```powershell
 $Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
 $A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r05" -WorkingDirectory $Root
 $T = New-ScheduledTaskTrigger -Daily -At "07:00"
-Set-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T
+$S = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
+       -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 20)
+Register-ScheduledTask -TaskName "StockAgentR05" -Action $A -Trigger $T -Settings $S `
+       -Description "Stock agent: R05 จาก MSSQL" -Force
 ```
 
-ผลในแต่ละวัน: agent เขียนตอน 07:00 · ตอน 07:55 ข้อมูลเท่ากันจึงไม่เขียนซ้ำ · ถ้า agent ล้ม `BOT05106` อัปจาก CSV ให้เอง
+ก่อนใช้จริง ผลจาก MSSQL ตรงกับ CSV ของ ProMaxx ทุกไบต์ (25–27 ธ.ค. 2026)
 
-**ย้อนกลับ:** `Disable-ScheduledTask -TaskName "StockAgentR05"` (ของเดิมทำงานต่อเหมือนไม่เคยมี agent)
+### เทียบกับ ProMaxx อีกครั้ง
+
+ทำหลังอัปเดต ProMaxx หรือเมื่อสงสัยว่าข้อมูลเพี้ยน (agent ไม่ได้คลิกหน้าจอ แต่โครงฐานข้อมูลหรือตัวรายงานยังเปลี่ยนได้)
+export R05.106 จาก ProMaxx ลง `Desktop\run-upload-stock` (ทับไฟล์เดิม) แล้วรัน
+
+```powershell
+cd C:\Users\AninMainPC\Automation\stock-agent\agent
+py .\stock_agent.py r05 --compare
+```
+
+คำสั่งนี้ **ไม่เขียน Firestore** · ส่งผลเข้า Telegram และเขียนรายละเอียดที่ `out\compare-*.txt`
+ผ่าน = มีทั้ง `ตรงกันทุกบาร์โค้ด · ลำดับแถวตรงกัน` และ `ด่านของ auto-r05 (ซ้อม ไม่เขียน): ผ่าน`
+ความต่างที่ปกติได้คือมีคนแก้สินค้าใน ProMaxx หลังเวลาของไฟล์ ความต่างอื่นให้ส่งข้อความกับไฟล์ `compare-*.txt` มาตรวจ
+(ถ้าในโฟลเดอร์ยังเป็นไฟล์ที่ agent วางเอง `--compare` จะไม่ยอมเทียบกับตัวเอง)
 
 ## R01.102 ยอดคงเหลือ (เฟส 2)
 
@@ -206,53 +184,47 @@ IT เลือกเอง:
 ⚠️ ทุกวิธีมีความเสี่ยงเดียวกัน ถ้ามีการ**ขายหลังเปิดร้าน**ไปแล้ว ยอดที่ดึงใหม่หักยอดขายช่วงนั้นแล้ว
 แต่ R16 ตอนเย็นครอบทั้งวัน ตอน Confirm จะบวกกลับซ้ำ → ขึ้น Stock Adj ปลอม ให้ดูรายการที่ขายช่วงนั้นก่อน Confirm
 
-## เลิกใช้ BOT05106 (แผนในอนาคต)
+## BOT05106 ปิดแล้ว (28 ธ.ค. 2026)
 
-ตัดสินใจแล้ว: จะเลิกใช้ `BOT05106` เพราะเป็นบอทคลิกเมาส์ในโปรแกรม ถ้า SeniorSoft อัปเดตแล้วหน้าจอเปลี่ยน บอทจะทำงานผิด
-`BOT05106` เปิด "ตัวสำรองอัตโนมัติ" ไว้ได้แค่ช่วงเปลี่ยนผ่านเท่านั้น
+เลิกใช้เพราะเป็นบอทคลิกเมาส์ในโปรแกรม ถ้า SeniorSoft อัปเดตแล้วหน้าจอเปลี่ยน บอทจะทำงานผิด · Task ถูกปิด (`Disabled`) ไม่ได้ลบ
 
-ก่อนปิด ต้องมีตัวแทนให้ทุกระบบที่ใช้ข้อมูลจากมัน:
+| งานเดิมของบอท | ตอนนี้ใครทำ |
+|---|---|
+| เขียน R05 ขึ้น Firestore | agent ตัวนี้ (07:00) |
+| อัปสินค้าขึ้น Supabase ของ `anin_sale_support` | `price-agent.mjs` ของ repo นั้น (อ่าน MSSQL รอบ 08:00) |
+| export `run-upload-stock\R05.106.CSV` ที่ `AninMasterLocation` เคยใช้ | ไม่มี · ใช้ `stock-agent\agent\out\R05.106.CSV` (สร้างใหม่ทุกรอบ) หรือให้ agent วางไฟล์ที่เดิม (ด้านล่าง) |
 
-| ระบบ | ตอนนี้ได้ข้อมูลจาก | ตัวแทน |
-|---|---|---|
-| Stock Count (Firestore) | `BOT05106` เรียก `auto-r05` | agent ตัวนี้ |
-| `anin_sale_support` (Supabase) | `BOT05106 --then-upload` และ `price-agent.mjs` | `price-agent.mjs` เปิดใช้อยู่แล้ว (อ่าน MSSQL รอบ 08:00) |
-| `AninMasterLocation` | `scripts/import-catalog.mjs` (หรือแท็บ นำเข้าสินค้า) อ่าน `run-upload-stock\R05.106.CSV` | agent วางไฟล์ให้ที่เดิม (`R05_COPY_FOLDER` · ขั้นตอนข้อ 3) |
+**เช้าไหน Telegram ขึ้น ❌** ให้รัน agent ซ้ำ:
 
-ตอนนี้ Supabase จึงถูกเขียนสองรอบทุกเช้า: `BOT05106` 07:55 แล้ว agent ราคา 08:00 (เขียนทีหลัง จึงเป็นข้อมูลสุดท้าย)
-ถ้าบอทอัปล้มกลางคัน agent ราคารอบ 08:00 จะปฏิเสธ ("CSV upload is in progress") ให้กด Badge ดึงข้อมูลใหม่หลัง 15 นาที
+```powershell
+Start-ScheduledTask -TaskName "StockAgentR05"
+```
 
-⚠️ คู่มือ `วิธีติดตั้ง-agent-ราคา.md` สั่งให้หยุด Task `botr05106` · อย่าเพิ่งหยุดจนถึงข้อ 3
-ไม่งั้นระบบนับสต็อกจะไม่ได้ R05 ใหม่
+ยังไม่ผ่าน = export R05.106 จาก ProMaxx แล้วอัปผ่านเว็บใน Admin Mode หรือเปิดบอทกลับ (บอทจะรันทุกวันต่อจนกว่าจะปิดใหม่):
 
-ลำดับ:
+```powershell
+Get-ScheduledTask -TaskName "BOT05106" | Enable-ScheduledTask
+Start-ScheduledTask -TaskName "BOT05106"
+```
 
-1. ช่วงเทียบผล (ต้องมี `BOT05106` เพราะใช้ CSV ของมันเทียบ) ✅ ผ่าน 25-27 ธ.ค. 2026 ตรงทุกไบต์
-2. สลับ agent เป็น `r05` ใช้จริง (เริ่ม 27 ธ.ค. 2026) โดยยังเปิด `BOT05106` ไว้ 1-2 สัปดาห์
-3. ปิดบอท และให้ agent วางไฟล์ให้ `AninMasterLocation` แทน ทำต่อกันในรอบเดียว:
-   1. อัปเดตโค้ด agent (หัวข้อ [อัปเดตโค้ด](#อัปเดตโค้ดบน-bigyamainpc) · ต้อง merge เข้า `main` ก่อน) แล้วตรวจว่าเป็นรุ่นที่มีการวางไฟล์ ต้องได้ `True`:
-      `Select-String -Path .\stock_agent.py -Pattern "def publish_r05" -Quiet`
-   2. ปิด Task (ไม่ลบ): `Disable-ScheduledTask -TaskName "BOT05106"`
-   3. เพิ่มบรรทัดนี้ใน `agent\.env`: `R05_COPY_FOLDER=C:\Users\AninMainPC\Desktop\run-upload-stock`
-   4. `py .\stock_agent.py check` ต้องเห็น `✅ R05_COPY_FOLDER: ...`
-   5. `py .\stock_agent.py r05` หนึ่งครั้ง · Telegram ต้องมี `📄 ก๊อปไฟล์ไป ...run-upload-stock\R05.106.CSV`
-      (ข้อมูลเท่าเดิมจะไม่เขียน Firestore ซ้ำ)
+ถ้าจะเลิกใช้ agent สำหรับ R05 ให้เปิดบอทก่อน แล้วจึง `Disable-ScheduledTask -TaskName "StockAgentR05"`
 
-**ย้อนกลับ:** ลบบรรทัด `R05_COPY_FOLDER` ออกจาก `.env` แล้ว `Enable-ScheduledTask -TaskName "BOT05106"`
+### ให้ agent วางไฟล์ให้ระบบอื่น (`R05_COPY_FOLDER` · ยังไม่เปิด)
 
-⚠️ อย่าตั้ง `R05_COPY_FOLDER` ระหว่างที่ `BOT05106` ยังรัน: ถ้าบอท export ไม่สำเร็จ ไฟล์ของ agent จะค้างอยู่แทน แล้วบอทจะดูเหมือนยังปกติ
-ถ้า agent ล้มเช้าไหน ไฟล์ของวันก่อนจะค้างอยู่ (มี ❌ ใน Telegram) · เทียบชื่อสินค้าและหมวดกับของ ProMaxx แล้วตรงกัน 28 ธ.ค. 2026
+1. อัปเดตโค้ด agent (หัวข้อ [อัปเดตโค้ด](#อัปเดตโค้ดบน-bigyamainpc)) แล้วตรวจว่าเป็นรุ่นที่มีการวางไฟล์ ต้องได้ `True`:
+   `Select-String -Path .\stock_agent.py -Pattern "def publish_r05" -Quiet`
+2. เพิ่มบรรทัดนี้ใน `agent\.env`: `R05_COPY_FOLDER=C:\Users\AninMainPC\Desktop\run-upload-stock`
+3. `py .\stock_agent.py check` ต้องเห็น `✅ R05_COPY_FOLDER: ...`
+4. `py .\stock_agent.py r05` หนึ่งครั้ง · Telegram ต้องมี `📄 ก๊อปไฟล์ไป ...run-upload-stock\R05.106.CSV`
+   (ข้อมูลเท่าเดิมจะไม่เขียน Firestore ซ้ำ)
 
-**หลังอัปเดต ProMaxx:** agent ไม่ได้คลิกหน้าจอ แต่โครงฐานข้อมูลหรือตัวรายงานยังเปลี่ยนได้
-ให้ export R05.106 เองหนึ่งครั้งลง `run-upload-stock` (ทับไฟล์เดิม) แล้วรัน `py .\stock_agent.py r05 --compare`
-(ถ้าในโฟลเดอร์ยังเป็นไฟล์ที่ agent วางเอง `--compare` จะไม่ยอมเทียบกับตัวเอง)
+ถ้า agent ล้มเช้าไหน ไฟล์ของวันก่อนจะค้างอยู่ (มี ❌ ใน Telegram)
+⚠️ ถ้าเปิด `BOT05106` กลับ ให้ลบบรรทัด `R05_COPY_FOLDER` ก่อน: เมื่อบอท export ไม่สำเร็จ ไฟล์ของ agent จะค้างอยู่แทน แล้วบอทจะดูเหมือนยังปกติ
 
 ## อัปเดตโค้ดบน BIGYAMAINPC
 
 วางทั้งก้อนใน PowerShell · ดึง `agent`, `auto-r05` และ `auto_r01_import.py` จาก `main` ทับของ stock-agent แล้วรัน `check`
 (`.env`, log และ `out\` ไม่อยู่ใน ZIP จึงไม่ถูกแตะ)
-
-⚠️ จนกว่าเฟส 2 จะ merge เข้า `main` ห้ามรันคำสั่งนี้บนเครื่องที่ใช้ `r01` อยู่: จะได้รุ่นที่ไม่มีคำสั่ง `r01`
 
 ```powershell
 & {
