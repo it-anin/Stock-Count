@@ -125,10 +125,10 @@ test('★ เริ่มรอบใหม่: "รอบนี้" ว่า�
   expect(await archive(app.page)).toEqual({ [R1]: ['ORDSOLD1'], [R2]: ['ORDSNEW1'] });
   await openHist(app.page);
   expect((await view(app.page)).chips).toEqual(['รอบนี้ (1) *', 'ทั้งหมด (2)']);   // เปิดใหม่ = กลับมาที่ "รอบนี้"
-  expect((await view(app.page)).lines).toEqual(['ORDSNEW1|ยังไม่เข้า|1']);
+  expect((await view(app.page)).lines).toEqual(['ORDSNEW1|ยังไม่ตรวจ|1']);
   await scope(app.page, 'all');
   expect(await view(app.page)).toMatchObject({ count: '2 เอกสาร · 2 รอบ',
-    lines: [expect.stringMatching(/^## รอบนี้ · เริ่มนับ \d{2}\/10\/2026/), 'ORDSNEW1|ยังไม่เข้า|1', expect.stringMatching(/^## เริ่มนับ \d{2}\/09\/2026/), 'ORDSOLD1|—|0'] });
+    lines: [expect.stringMatching(/^## รอบนี้ · เริ่มนับ \d{2}\/10\/2026/), 'ORDSNEW1|ยังไม่ตรวจ|1', expect.stringMatching(/^## เริ่มนับ \d{2}\/09\/2026/), 'ORDSOLD1|—|0'] });
   await closeApp(app);
 });
 
@@ -181,7 +181,7 @@ test('↩ คืนรายการของรอบนี้ = เอาอ�
   expect(await archive(app.page)).toEqual({ [R1]: ['ORDS77'], [R2]: ['ORDS77'] });
   await openHist(app.page);
   await scope(app.page, 'all');
-  expect((await view(app.page)).lines.filter((l) => !l.startsWith('##'))).toEqual(['ORDS77|ยังไม่เข้า|1', 'ORDS77|—|0']);
+  expect((await view(app.page)).lines.filter((l) => !l.startsWith('##'))).toEqual(['ORDS77|ยังไม่ตรวจ|1', 'ORDS77|—|0']);
   await app.page.evaluate(() => document.querySelectorAll('#adjHistBody tr[data-no="ORDS77"]')[1].click());   // ขยายของรอบก่อน → ของรอบนี้ต้องไม่ขยายตาม
   expect(await app.page.evaluate(() => [...document.querySelectorAll('#adjHistBody > tr[data-no]')].map((tr) => tr.children[0].textContent.trim()[0]))).toEqual(['▸', '▾']);
 
@@ -253,7 +253,7 @@ test('★ ทางถอย/ขอบเขต: สวิตช์ปิด แ
     await app.page.evaluate(() => openAdjHistPopup());
     const v = await view(app.page);
     expect(v.chips, c.branch).toBeNull();
-    expect(v.lines, c.branch).toEqual(['ORDSX|ยังไม่เข้า|1']);
+    expect(v.lines, c.branch).toEqual(['ORDSX|ยังไม่ตรวจ|1']);
     expect(await app.page.evaluate(() => [Object.keys(window.__store), window.__reads.filter((r) => r.includes('_adjarchive'))]), c.branch).toEqual([[`stock_sessions/${c.branch}_adjhist`], []]);
     await app.page.evaluate(() => { ADJUST_DOC_HISTORY_ARCHIVE = true; });
   }
