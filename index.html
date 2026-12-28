@@ -188,9 +188,9 @@
     #adjustDocPopupCard .stock-popup-footer button { white-space:nowrap; }
     #adjPromaxxBtn:disabled { opacity:0.6; cursor:default; }   /* ระหว่างตัวช่วยกำลังขับ ProMaxx (กันกดซ้ำ) */
     /* ชิปตัวกรอง "ตรวจสอบ Report" (เดิม "ตรวจกับ ERP") ในป็อปอัพ 📦 (ต.ค. 2026) — ไม่ใช้ .popup-filter ด้วยเหตุผลเดียวกับ .pg-bar (ถูกวนล้าง .active ตอนสลับ ORDS/IRPS) */
-    .adj-erp-chip { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border-radius:9px; border:1px solid var(--border); background:var(--surface2); color:var(--text2); font-family:inherit; font-size:0.74rem; font-weight:600; cursor:pointer; white-space:nowrap; line-height:1.15; }
-    .adj-erp-chip:hover { border-color:rgba(0,114,198,0.4); color:var(--accent); }
-    .adj-erp-chip.active { background:rgba(0,114,198,0.1); color:var(--accent); border-color:rgba(0,114,198,0.55); box-shadow:0 2px 8px rgba(0,114,198,0.15); }
+    .adj-erp-chip, .adj-hist-chip { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border-radius:9px; border:1px solid var(--border); background:var(--surface2); color:var(--text2); font-family:inherit; font-size:0.74rem; font-weight:600; cursor:pointer; white-space:nowrap; line-height:1.15; }
+    .adj-erp-chip:hover, .adj-hist-chip:hover { border-color:rgba(0,114,198,0.4); color:var(--accent); }
+    .adj-erp-chip.active, .adj-hist-chip.active { background:rgba(0,114,198,0.1); color:var(--accent); border-color:rgba(0,114,198,0.55); box-shadow:0 2px 8px rgba(0,114,198,0.15); }
     .adj-erp-outside-btn { display:inline-flex; align-items:center; gap:5px; padding:5px 11px; border-radius:9px; border:1px solid var(--border); background:var(--surface2); color:var(--text2); font-family:inherit; font-size:0.74rem; font-weight:600; cursor:pointer; white-space:nowrap; line-height:1.15; }
     .adj-erp-outside-btn.warn { border-color:rgba(217,48,37,0.45); color:var(--red); background:rgba(217,48,37,0.06); }
     .adj-erp-outside-btn:hover { border-color:rgba(0,114,198,0.4); }
@@ -1285,7 +1285,14 @@
       <button class="stock-popup-close" onclick="closeAdjHistPopup()">✕</button>
     </div>
     <div style="padding:8px 22px;border-bottom:1px solid var(--border);font-size:0.74rem;color:var(--text3);line-height:1.5;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-      <span>ประวัติใบปรับปรุงสินค้า</span>
+      <span style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span>ประวัติใบปรับปรุงสินค้า</span>
+        <!-- 🗄️ ข้ามรอบนับ (27 ธ.ค. 2026 · สาขายา) — ซ่อนจนกว่า _syncAdjHistScopeUi จะเปิด -->
+        <span id="adjHistScope" style="display:none;gap:6px;">
+          <button type="button" class="adj-hist-chip active" data-scope="round" onclick="setAdjHistScope('round')">รอบนี้</button>
+          <button type="button" class="adj-hist-chip" data-scope="all" onclick="setAdjHistScope('all')">ทั้งหมด</button>
+        </span>
+      </span>
       <!-- นำเข้าประวัติย้อนหลังจาก ERP (7 ต.ค. 2026) — R02.102 (หรือ R16.104 ORDS / R16.103 IRPS) เป็น .CSV · สาขายาเท่านั้น · ซ่อนจนกว่า _refreshAdjHistImportBtn จะเปิด -->
       <input type="file" id="adjHistImportInput" accept=".csv,.xlsx,.xls" multiple style="display:none" onchange="handleAdjHistImportFiles(event)">
       <button id="adjHistImportBtn" onclick="openAdjHistImportPicker()" style="display:none;padding:5px 12px;border-radius:7px;border:1px solid rgba(106,60,181,0.4);background:rgba(155,93,229,0.08);color:#6a3cb5;cursor:pointer;font-family:inherit;font-size:0.74rem;font-weight:700;white-space:nowrap;" title="นำเข้าใบ ORDS/IRPS ที่ออกใน ProMaxx แล้ว (R02.102 เป็น .CSV) เป็นประวัติ — ไม่กระทบรายการบนใบ 📦">📥 นำเข้า Report</button>
@@ -10416,6 +10423,11 @@ let ADJUST_DOC_HISTORY=true;
 //   สาขายาเท่านั้น (ตัวอ่าน R16 รองรับ SRC/KKL/SSS — WH อยู่ SYSBRANCHID 0 ปะปนกับ SRC) · เลขที่ใบที่มีในประวัติแล้วถูกข้าม (นำเข้าไฟล์เดิมซ้ำได้ ไม่เกิดซ้ำ) · ก่อนวันเริ่มรอบนับ/ใบยกเลิก/คลังอื่น ถูกตัดโดยตัวอ่านและแจ้งในตัวอย่าง
 //   false = ไม่มีปุ่ม 📥 · เอกสารที่นำเข้าไปแล้วยังแสดงในประวัติตามปกติ (doc บน cloud ไม่ถูกลบ) (ทางถอย — เทสสลับได้)
 let ADJUST_DOC_HISTORY_IMPORT=true;
+// 🗄️ ประวัติข้ามรอบนับ (27 ธ.ค. 2026 · ผู้ใช้สั่ง — กด "เริ่มนับใหม่" แล้วประวัติหาย) · สาขายาเท่านั้น (WH ไม่แตะ)
+//   {branch}_adjhist เหมือนเดิมทุกอย่าง (ของรอบนี้ = ตัวตัดสินซ่อนแถว/การ์ด R02.102/↩) · เพิ่ม {branch}_adjarchive = สำเนาสะสมทุกรอบ เขียนใน transaction เดียวกัน
+//   เขียนแยกเอกสารโดยเจตนา: เครื่องรุ่นเก่าที่ยังไม่ F5 เขียนทับ _adjhist ทั้งใบ แต่ไม่รู้จัก _adjarchive จึงลบของสะสมไม่ได้ และไม่มีทางเอารายการรอบเก่ามาซ่อนแถวรอบใหม่
+//   false = ไม่มีปุ่ม รอบนี้/ทั้งหมด · ไม่อ่าน/เขียน _adjarchive (ทางถอย — เทสสลับได้ · ของที่สะสมไว้บน cloud ไม่ถูกลบ)
+let ADJUST_DOC_HISTORY_ARCHIVE=true;
 // 🖥️ บันทึกลง PROMAXX (3 พ.ย. 2026 · ผู้ใช้สั่ง) — ปุ่มท้ายฟุตเตอร์ 📦 สั่งโปรแกรมตัวช่วย PromaxxHelper (promaxx-helper/ · รันบนเครื่องเดียวกับ ProMaxx ที่ 127.0.0.1)
 //   ให้เปิด ssmaxx.exe → ล็อกอิน → เมนูเอกสารรับ/จ่าย → ปุ่ม I/O → ปุ่ม "นำเข้าไฟล์เอกสาร" แล้ว "หยุด" (ขั้นที่ 1: ยังไม่เลือกไฟล์/ไม่นำเข้า/ไม่บันทึก — ไว้พิสูจน์ว่าคลิกถูก)
 //   ชนิดมาจากแท็บที่เปิด: ords → ORDS (เอกสารจ่าย · O) · irps → IRPS (เอกสารรับ · I) · เฉพาะ pharmacist/supervisor บน Desktop (ไม่ใช่ PDA)
@@ -10437,6 +10449,9 @@ let _adjHistExpanded=new Set(); // เลขที่เอกสารที่
 let _adjHistUndoArm='';      // เลขที่เอกสารที่กด ↩ แล้วรอยืนยันขั้นที่ 2
 let _adjHistImportBusy=false; // กำลังอ่านไฟล์นำเข้า — กันเลือกไฟล์ซ้อน
 let _adjHistImportCur=null;   // แผนนำเข้าที่แสดงอยู่ในตัวอย่าง {plan,branch,epoch}
+let _adjHistAll=null;         // ประวัติสะสมทุกรอบ {branch,rounds:{[countResetAt]:entries}|null,error} · null = ยังไม่ได้อ่าน
+let _adjHistAllToken=0;       // ผลอ่านที่ถูกแซงถูกทิ้ง (แบบเดียวกับ _adjHistReadToken)
+let _adjHistScope='round';    // ปุ่มในป็อปอัพประวัติ: 'round' = รอบนี้ · 'all' = ทุกรอบ (รีเซ็ตทุกครั้งที่เปิด)
 let _adjDocNoSig='';         // ลายนิ้วมือของแถวที่แสดงใน modal เลขที่เอกสาร — เทียบตอนกดดาวน์โหลด
 let _adjRenderDeferred=false; // เลื่อนการวาดตารางใหม่ไว้ เพราะกำลังพิมพ์ในช่องจำนวน (ดู renderAdjustDocTable)
 // LOT/ราคา — in-memory · เก็บเฉพาะ SKU ในใบ (stock_adjustment + audit ของสาขายา · ไม่เก็บทั้ง 200k แถว)
@@ -12344,16 +12359,20 @@ function _adjHistRef(branch=currentBranch){return _db.collection('stock_sessions
 function _adjHistToDoc(entries,epoch,by){
   return {countResetAt:epoch||'',entries_json:JSON.stringify(entries||[]),updatedBy:by||'',updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
 }
+function _adjHistParseEntries(arr){
+  const entries=[];
+  for(const x of Array.isArray(arr)?arr:[]){
+    if(!x||typeof x.no!=='string'||!x.no||!['ords','irps'].includes(x.dir)||!Array.isArray(x.rows))continue;
+    const en={no:x.no,dir:x.dir,at:x.at||'',by:x.by||'',rows:x.rows.filter(r=>Array.isArray(r)&&typeof r[0]==='string')};
+    if(x.src==='erp'){en.src='erp';en.file=String(x.file||'');en.impBy=String(x.impBy||'');en.impAt=String(x.impAt||'');}   // นำเข้าจาก ERP — ต้องคงธงนี้ไว้ ไม่งั้นถูกมองเป็นเอกสารที่ Export แล้วซ่อนแถวบนใบ
+    entries.push(en);
+  }
+  return entries;
+}
 function _adjHistFromDoc(d){
   if(!d)return null;
   try{
-    const arr=JSON.parse(d.entries_json||'[]');const entries=[];
-    for(const x of Array.isArray(arr)?arr:[]){
-      if(!x||typeof x.no!=='string'||!x.no||!['ords','irps'].includes(x.dir)||!Array.isArray(x.rows))continue;
-      const en={no:x.no,dir:x.dir,at:x.at||'',by:x.by||'',rows:x.rows.filter(r=>Array.isArray(r)&&typeof r[0]==='string')};
-      if(x.src==='erp'){en.src='erp';en.file=String(x.file||'');en.impBy=String(x.impBy||'');en.impAt=String(x.impAt||'');}   // นำเข้าจาก ERP — ต้องคงธงนี้ไว้ ไม่งั้นถูกมองเป็นเอกสารที่ Export แล้วซ่อนแถวบนใบ
-      entries.push(en);
-    }
+    const entries=_adjHistParseEntries(JSON.parse(d.entries_json||'[]'));
     let updatedAt='';try{if(d.updatedAt&&typeof d.updatedAt.toDate==='function')updatedAt=d.updatedAt.toDate().toISOString();}catch(e){}
     return {countResetAt:d.countResetAt||'',entries,updatedBy:d.updatedBy||'',updatedAt};
   }catch(e){console.warn('[adjhist parse]',e.message);return null;}
@@ -12379,6 +12398,77 @@ function _adjHistIndex(){
 }
 function _adjHistCovers(dir,sku,base){const ix=_adjHistIndex();return !!ix&&ix.keys.has(_adjHistKey(dir,sku,base));}
 function _adjHistApply(branch,epoch,entries,by,at){_adjHist={branch,countResetAt:epoch||'',entries,updatedBy:by||'',updatedAt:at||''};_adjHistLoadedFor=branch;}
+// ── 🗄️ ประวัติสะสมข้ามรอบ ({branch}_adjarchive · ดูคอมเมนต์ที่สวิตช์ ADJUST_DOC_HISTORY_ARCHIVE) ──
+// กติกา "เก็บสะสม ไม่มีอะไรหายเอง": รวมตามเลขที่เอกสาร (ของใหม่ชนะ) · เอาออกได้ทางเดียวคือ ↩/🗑 ของรอบนี้ · ใกล้เพดาน = ตัดรอบเก่าสุดแล้วแจ้ง
+function _adjHistArchiveOn(){return ADJUST_DOC_HISTORY_ARCHIVE&&_adjHistEnabled()&&_isPharmacyBranch();}
+function _adjHistAllRef(branch=currentBranch){return _db.collection('stock_sessions').doc(branch+'_adjarchive');}
+// doc → {[countResetAt]:entries} · ไม่มี doc = {} · อ่านไม่ออก = null (ผู้เรียกห้ามเขียนทับ)
+function _adjHistAllFromDoc(d){
+  if(!d)return {};
+  try{
+    const obj=JSON.parse(d.rounds_json||'{}');
+    if(!obj||typeof obj!=='object'||Array.isArray(obj))return null;
+    const out={};
+    for(const [k,v] of Object.entries(obj))out[k]=_adjHistParseEntries(v);
+    return out;
+  }catch(e){console.warn('[adjhist archive parse]',e.message);return null;}
+}
+function _adjHistMergeEntries(old,add){
+  const m=new Map((old||[]).map(e=>[e.no,e]));
+  for(const e of add||[])m.set(e.no,e);
+  return [...m.values()];
+}
+// ใน transaction: Firestore บังคับอ่านให้ครบก่อนเขียน จึงอ่านตรงนี้ แล้วเรียก _adjHistArchiveWrite ก่อน tx.set ประวัติหลัก
+async function _adjHistArchiveRead(tx,branch,on){
+  if(!on)return null;
+  const ref=_adjHistAllRef(branch);
+  const snap=await tx.get(ref);
+  return {ref,rounds:_adjHistAllFromDoc(snap.exists?snap.data():null)};
+}
+// prev = ประวัติหลักก่อนถูกเขียนทับ (อาจเป็นของรอบก่อน — จุดนี้คือที่เก็บมันไว้) · next = ของรอบ epoch หลังเขียน · removedNo = เอกสารที่ ↩/🗑
+function _adjHistArchiveWrite(tx,arch,prev,epoch,next,removedNo,by){
+  if(!arch||!arch.rounds)return null;   // ปิดสวิตช์ / อ่านของเดิมไม่ออก (ห้ามทับ)
+  const rounds={...arch.rounds};
+  if(prev&&prev.entries.length){const k=prev.countResetAt||'';rounds[k]=_adjHistMergeEntries(rounds[k],prev.entries);}
+  rounds[epoch]=_adjHistMergeEntries(rounds[epoch],next).filter(e=>e.no!==removedNo);
+  if(!rounds[epoch].length)delete rounds[epoch];
+  let json=JSON.stringify(rounds),dropped=0;
+  for(const k of Object.keys(rounds).sort()){   // เก่าสุดก่อน · ไม่ตัดรอบที่กำลังเขียน
+    if(_sessionBlobBytes(json)<ADJ_HIST_MAX_KB*1024)break;
+    if(k===epoch)continue;
+    delete rounds[k];dropped++;json=JSON.stringify(rounds);
+  }
+  tx.set(arch.ref,{rounds_json:json,updatedBy:by||'',updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  return {rounds,dropped};
+}
+function _adjHistArchiveApply(branch,saved){
+  if(!saved)return;
+  _adjHistAllToken++;   // ผลอ่านที่ค้างอยู่ (เก่ากว่าผลนี้) ห้ามทับ
+  _adjHistAll={branch,rounds:saved.rounds,error:''};
+  if(saved.dropped)toast(`⚠️ ประวัติใกล้เต็ม — ตัดรอบเก่าสุด ${saved.dropped} รอบออก`,'warn',9000);
+}
+async function _loadAdjHistAll(){
+  if(!_adjHistArchiveOn()||!_db)return;
+  const branch=currentBranch,token=++_adjHistAllToken;
+  let rounds=null;
+  try{const snap=await _adjHistAllRef(branch).get();rounds=_adjHistAllFromDoc(snap.exists?snap.data():null);}
+  catch(e){console.warn('[adjhist archive load]',e&&e.message);}
+  if(token!==_adjHistAllToken||!_adjHistEnabled()||currentBranch!==branch)return;
+  const had=_adjHistAll&&_adjHistAll.branch===branch?_adjHistAll.rounds:null;
+  _adjHistAll={branch,rounds:rounds||had,error:rounds?'':'load'};
+  const hv=document.getElementById('adjHistPopupOverlay');
+  if(hv&&hv.style.display==='flex')renderAdjHistTable();
+}
+// รอบสำหรับปุ่ม "ทั้งหมด" (ใหม่สุดก่อน) · รอบนี้ = ประวัติหลักเท่านั้น (live: มีปุ่ม ↩) · รอบอื่น = สะสม + ของในประวัติหลักที่ยังไม่ถูกทับ
+function _adjHistRoundGroups(){
+  const cur=_countResetAt||'';
+  const rounds={...((_adjHistAll&&_adjHistAll.branch===currentBranch&&_adjHistAll.rounds)||{})};
+  if(_adjHist&&_adjHist.branch===currentBranch&&_adjHist.entries.length){const k=_adjHist.countResetAt||'';rounds[k]=_adjHistMergeEntries(rounds[k],_adjHist.entries);}
+  const live=_adjHistCurrent();
+  if(live)rounds[cur]=live.entries;
+  return Object.keys(rounds).filter(k=>rounds[k].length).sort().reverse()
+    .map(k=>({round:k,current:k===cur,live:k===cur&&!!live,entries:rounds[k]}));
+}
 // วาดใหม่ทุกจุดที่เห็นประวัติ: ป้าย 📦 + ปุ่มประวัติ · ตาราง 📦 (ถ้าเปิดอยู่) · ป็อปอัพประวัติ (ถ้าเปิดอยู่)
 function _adjHistRefreshUi(force){
   updateAdjustDocCount();
@@ -12416,12 +12506,14 @@ function _adjHistConflict(entries,entry){
 // เพิ่มเอกสารใน transaction (อ่าน-ตรวจ-เขียน) → {ok,entries} | {ok:false,kind:'dup'|'overlap'|'stale'|'fail',...} · ชน = ไม่เขียน แต่ state ในเครื่องถูกอัปเดตตามที่อ่านได้
 async function _adjHistAppend(entry,branch,epoch){
   if(!_db)return {ok:false,kind:'fail',error:'ไม่ได้เชื่อมต่อ Cloud'};
-  let merged=null,conflict=null;
+  let merged=null,conflict=null,saved=null;
+  const keep=_adjHistArchiveOn();
   try{
     await _adjErpWithTimeout(_db.runTransaction(async tx=>{
-      merged=null;conflict=null;   // transaction อาจรันซ้ำ — เริ่มใหม่ทุกครั้ง
+      merged=null;conflict=null;saved=null;   // transaction อาจรันซ้ำ — เริ่มใหม่ทุกครั้ง
       const ref=_adjHistRef(branch);
       const snap=await tx.get(ref);
+      const arch=await _adjHistArchiveRead(tx,branch,keep);
       const cur=snap.exists?_adjHistFromDoc(snap.data()):null;
       const entries=cur&&(cur.countResetAt||'')===epoch?cur.entries:[];
       conflict=_adjHistConflict(entries,entry);
@@ -12430,6 +12522,7 @@ async function _adjHistAppend(entry,branch,epoch){
       const payload=_adjHistToDoc(next,epoch,entry.by);
       const kb=Math.ceil(_sessionBlobBytes(payload.entries_json)/1024);
       if(kb>=ADJ_HIST_MAX_KB)throw new Error(`ประวัติใหญ่ ${kb} KB ใกล้เพดาน Firestore`);
+      saved=_adjHistArchiveWrite(tx,arch,cur,epoch,next,'',entry.by);
       tx.set(ref,payload);
       merged={entries:next,by:entry.by,at:entry.at};
     }),20000);
@@ -12441,22 +12534,28 @@ async function _adjHistAppend(entry,branch,epoch){
   if(currentBranch!==branch||(_countResetAt||'')!==epoch||!_adjHistEnabled())return {ok:false,kind:'stale'};   // ออกจากระบบ/เปลี่ยนสาขา/เริ่มรอบใหม่ระหว่างบันทึก
   _adjHistReadToken++;   // ผลอ่าน cloud ที่ค้างอยู่ (เก่ากว่าผลนี้) ห้ามทับ
   _adjHistApply(branch,epoch,merged.entries,merged.by,merged.at);
+  _adjHistArchiveApply(branch,saved);
   return conflict?{ok:false,kind:conflict.type,conflict,entries:merged.entries}:{ok:true,entries:merged.entries};
 }
 // ลบเอกสารออกจากประวัติ (↩ คืนรายการ) ใน transaction เดียวกันนี้ — ไม่มีเอกสารนั้นแล้ว (เครื่องอื่นคืนไปก่อน) = ไม่เขียน แต่ state ถูกอัปเดต
 async function _adjHistRemove(no,branch,epoch){
   if(!_db)return {ok:false,kind:'fail',error:'ไม่ได้เชื่อมต่อ Cloud'};
-  let merged=null,removed=false;
+  let merged=null,removed=false,saved=null;
+  const keep=_adjHistArchiveOn();
   try{
     await _adjErpWithTimeout(_db.runTransaction(async tx=>{
-      merged=null;removed=false;
+      merged=null;removed=false;saved=null;
       const ref=_adjHistRef(branch);
       const snap=await tx.get(ref);
+      const arch=await _adjHistArchiveRead(tx,branch,keep);
       const cur=snap.exists?_adjHistFromDoc(snap.data()):null;
       const entries=cur&&(cur.countResetAt||'')===epoch?cur.entries:[];
       const next=entries.filter(e=>e.no!==no);
       removed=next.length!==entries.length;
-      if(removed){tx.set(ref,_adjHistToDoc(next,epoch,currentUser||''));merged={entries:next,by:currentUser||'',at:new Date().toISOString()};}
+      if(removed){
+        saved=_adjHistArchiveWrite(tx,arch,cur,epoch,next,no,currentUser||'');
+        tx.set(ref,_adjHistToDoc(next,epoch,currentUser||''));merged={entries:next,by:currentUser||'',at:new Date().toISOString()};
+      }
       else merged={entries,by:cur?cur.updatedBy:'',at:cur?cur.updatedAt:''};
     }),20000);
   }catch(e){
@@ -12467,6 +12566,7 @@ async function _adjHistRemove(no,branch,epoch){
   if(currentBranch!==branch||(_countResetAt||'')!==epoch||!_adjHistEnabled())return {ok:false,kind:'stale'};
   _adjHistReadToken++;
   _adjHistApply(branch,epoch,merged.entries,merged.by,merged.at);
+  _adjHistArchiveApply(branch,saved);
   return {ok:true,removed,entries:merged.entries};
 }
 // ── เลขที่เอกสาร: ตัดช่องว่าง + ตัวพิมพ์ใหญ่ (ตรงกับ TRANNO ที่ _parseAdjErpRows แปลง toUpperCase — เตรียมจับคู่ Status รอบหน้า) ──
@@ -12587,22 +12687,34 @@ async function confirmAdjDocNo(){
 const ADJ_HIST_STATUS_UI={
   none:{text:'ยังไม่เข้า',color:'var(--text3)',bg:'rgba(120,130,150,0.14)'},
   done:{text:'เข้าระบบแล้ว',color:'var(--green)',bg:'rgba(26,158,92,0.14)'},
+  past:{text:'—',color:'var(--text3)',bg:'transparent'},   // ใบที่ Export ในรอบก่อน: ไม่ได้ตรวจ จึงไม่อ้างว่า "ยังไม่เข้า"
 };
 // เอกสารที่นำเข้าจาก ERP (src:'erp') = "เข้าระบบแล้ว" โดยนิยาม (มาจากรายงานของ ProMaxx เอง) · เอกสารที่ Export จากแอปยังคืน 'none' ไปก่อน (จับคู่กับ ERP รอบหน้า)
 function _adjHistStatus(entry){return entry&&entry.src==='erp'?'done':'none';}
 function openAdjHistPopup(){
   if(!_adjHistEnabled())return;
-  _adjHistUndoArm='';
+  _adjHistUndoArm='';_adjHistScope='round';
   _refreshAdjHistImportBtn();
   renderAdjHistTable();
   _openModal('adjHistPopupOverlay','adjHistPopupCard');
   _loadAdjHistFromCloud();   // อ่านใหม่ (ไม่รอ) — มาแล้ววาดใหม่เอง
+  _loadAdjHistAll();         // ประวัติสะสมทุกรอบ (สาขายา · ไม่รอ)
 }
 function closeAdjHistPopup(){_closeModal('adjHistPopupOverlay','adjHistPopupCard');}
 function handleAdjHistOverlayClick(e){if(e.target===document.getElementById('adjHistPopupOverlay'))closeAdjHistPopup();}
-function toggleAdjHistRow(no){
-  if(_adjHistExpanded.has(no))_adjHistExpanded.delete(no);else _adjHistExpanded.add(no);
+function toggleAdjHistRow(key){   // key = เลขที่เอกสาร (รอบนี้) หรือ รอบ|เลขที่ (รอบก่อน — เลขเดียวกันอาจอยู่คนละรอบ)
+  if(_adjHistExpanded.has(key))_adjHistExpanded.delete(key);else _adjHistExpanded.add(key);
   renderAdjHistTable();
+}
+function setAdjHistScope(scope){_adjHistScope=scope==='all'?'all':'round';_adjHistUndoArm='';renderAdjHistTable();}
+function _syncAdjHistScopeUi(groups){
+  const box=document.getElementById('adjHistScope');if(!box)return;
+  const on=_adjHistArchiveOn();
+  box.style.display=on?'inline-flex':'none';
+  if(!on)return;
+  const loaded=!!_adjHistAll&&_adjHistAll.branch===currentBranch&&!!_adjHistAll.rounds;   // ยังอ่านไม่ได้ = ไม่โชว์จำนวน "ทั้งหมด" (ตัวเลขจะน้อยกว่าจริง)
+  const label={round:`รอบนี้ (${_adjHistEntries().length})`,all:loaded?`ทั้งหมด (${groups.reduce((n,g)=>n+g.entries.length,0)})`:'ทั้งหมด'};
+  box.querySelectorAll('button[data-scope]').forEach(b=>{b.textContent=label[b.dataset.scope];b.classList.toggle('active',b.dataset.scope===_adjHistScope);});
 }
 function armAdjHistUndo(no){_adjHistUndoArm=_adjHistUndoArm===no?'':no;renderAdjHistTable();}
 async function undoAdjHistEntry(no){
@@ -12621,22 +12733,18 @@ async function undoAdjHistEntry(no){
   if(res.removed)toast(imported?`🗑 ลบเอกสาร ${no} ออกจากประวัติแล้ว`:`↩ คืนรายการของเอกสาร ${no} กลับตารางแล้ว`,'success');
   else toast(`เอกสาร ${no} ไม่อยู่ในประวัติแล้ว (ถูกคืนจากเครื่องอื่นไปก่อน)`,'info');
 }
-function renderAdjHistTable(){
-  const body=document.getElementById('adjHistBody');if(!body)return;
-  // ใหม่สุดอยู่บน ตามเวลาของเอกสาร (นำเข้าจาก ERP มีเวลาย้อนหลัง จึงเรียงตามเวลา ไม่ใช่ลำดับที่เพิ่ม) · เวลาเท่ากัน = เพิ่มทีหลังอยู่บน (เหมือน reverse เดิม)
-  const entries=_adjHistEntries().map((e,i)=>({e,i,t:_auditTimeMs(e.at)||0})).sort((a,b)=>(b.t-a.t)||(b.i-a.i)).map(x=>x.e);
-  const rc=document.getElementById('adjHistRowCount');if(rc)rc.textContent=`${entries.length} เอกสาร`;
-  if(!entries.length){body.innerHTML='<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--text3)">ยังไม่มีประวัติ — Export Text แล้วกรอกเลขที่เอกสาร รายการจะย้ายมาที่นี่</td></tr>';return;}
-  const esc=_adjErpEsc;
-  const btn='padding:4px 10px;border-radius:7px;font-family:inherit;font-size:0.72rem;font-weight:700;cursor:pointer;';
-  body.innerHTML=entries.map(e=>{
-    const st=ADJ_HIST_STATUS_UI[_adjHistStatus(e)]||ADJ_HIST_STATUS_UI.none;
-    const open=_adjHistExpanded.has(e.no);
+// หนึ่งเอกสาร (+ รายการที่ขยาย) · past = ของรอบก่อน: ดูอย่างเดียว ไม่มีปุ่ม ↩/🗑 (ไม่มีแถวบนใบให้คืนแล้ว)
+function _adjHistRowHtml(e,key,past){
+    const esc=_adjErpEsc;
+    const btn='padding:4px 10px;border-radius:7px;font-family:inherit;font-size:0.72rem;font-weight:700;cursor:pointer;';
+    const stKey=_adjHistStatus(e);
+    const st=ADJ_HIST_STATUS_UI[past&&stKey==='none'?'past':stKey]||ADJ_HIST_STATUS_UI.none;
+    const open=_adjHistExpanded.has(key);
     const dirCol=e.dir==='irps'?'var(--green)':'var(--red)';
-    const armed=_adjHistUndoArm===e.no;
+    const armed=!past&&_adjHistUndoArm===e.no;
     const n=esc(e.no);
     const erp=e.src==='erp';   // นำเข้าจาก ERP: ลบได้เฉพาะประวัติ (ไม่มีแถวที่ซ่อนไว้ให้คืน) · ที่ Export จากแอป: ↩ คืนแถวกลับตาราง
-    const undo=armed
+    const undo=past?'':armed
       ?`<button type="button" data-no="${n}" onclick="event.stopPropagation();undoAdjHistEntry(this.dataset.no)" style="${btn}border:none;background:var(--red);color:#fff;">${erp?'ยืนยันลบ':'ยืนยันคืน'}</button> <button type="button" data-no="${n}" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-weight:600;">ไม่</button>`
         +(erp
           ?`<div style="font-size:0.66rem;font-weight:400;color:var(--text3);margin-top:4px;white-space:normal;max-width:230px;margin-left:auto;">ลบเฉพาะรายการในประวัตินี้ — ไม่กระทบใบปรับปรุงสินค้าและตาราง 📦</div>`
@@ -12647,7 +12755,7 @@ function renderAdjHistTable(){
     const byCell=erp
       ?`<td title="${esc(`นำเข้า Report${e.impBy?' โดย '+e.impBy:''}${e.impAt?' · '+_adjHistFmtAt(e.impAt):''}${e.file?' · ไฟล์ '+e.file:''}`)}" style="white-space:nowrap;color:var(--text2);">📥 Report</td>`
       :`<td>${esc(e.by||'—')}</td>`;
-    let html=`<tr data-no="${n}" onclick="toggleAdjHistRow(this.dataset.no)" style="cursor:pointer;">`
+    let html=`<tr data-no="${n}" data-key="${esc(key)}" onclick="toggleAdjHistRow(this.dataset.key)" style="cursor:pointer;">`
       +`<td style="font-family:'Inter',sans-serif;font-weight:700;color:var(--accent);white-space:nowrap;">${open?'▾':'▸'} ${n}</td>`
       +`<td style="text-align:center;font-weight:700;white-space:nowrap;color:${dirCol};">${e.dir==='irps'?'🔺 IRPS':'🔻 ORDS'}</td>`
       +`<td style="white-space:nowrap;color:var(--text2);">${esc(_adjHistFmtAt(e.at))}</td>`
@@ -12668,7 +12776,31 @@ function renderAdjHistTable(){
       html+=`<tr><td colspan="7" style="padding:0 14px 12px;background:var(--surface2);cursor:default;"><table class="ptable"><thead><tr><th>ลำดับ</th><th>รหัสสินค้า</th><th>ชื่อสินค้า</th><th style="text-align:center;" title="หน่วยเล็กสุดของสินค้า (หน่วยของช่องจำนวน) — ใช้เทียบกับใบใน ProMaxx">หน่วย</th><th style="text-align:center;">จำนวน</th><th style="text-align:center;">LOT</th><th style="text-align:center;">EXP</th><th style="text-align:right;">ราคา</th></tr></thead><tbody>${items}</tbody></table></td></tr>`;
     }
     return html;
-  }).join('');
+}
+function renderAdjHistTable(){
+  const body=document.getElementById('adjHistBody');if(!body)return;
+  const groups=_adjHistArchiveOn()?_adjHistRoundGroups():[];
+  _syncAdjHistScopeUi(groups);
+  const esc=_adjErpEsc;
+  // ใหม่สุดอยู่บน ตามเวลาของเอกสาร (นำเข้าจาก ERP มีเวลาย้อนหลัง จึงเรียงตามเวลา ไม่ใช่ลำดับที่เพิ่ม) · เวลาเท่ากัน = เพิ่มทีหลังอยู่บน (เหมือน reverse เดิม)
+  const byTime=list=>list.map((e,i)=>({e,i,t:_auditTimeMs(e.at)||0})).sort((a,b)=>(b.t-a.t)||(b.i-a.i)).map(x=>x.e);
+  const rc=document.getElementById('adjHistRowCount');
+  const note=(text,pad=40)=>`<tr><td colspan="7" style="text-align:center;padding:${pad}px;color:var(--text3)">${text}</td></tr>`;
+  if(_adjHistScope!=='all'||!_adjHistArchiveOn()){
+    const entries=byTime(_adjHistEntries());
+    if(rc)rc.textContent=`${entries.length} เอกสาร`;
+    if(!entries.length){body.innerHTML=note('ยังไม่มีประวัติ — Export Text แล้วกรอกเลขที่เอกสาร รายการจะย้ายมาที่นี่'+(groups.some(g=>!g.current)?'<br>ประวัติรอบก่อนอยู่ที่ปุ่ม "ทั้งหมด"':''));return;}
+    body.innerHTML=entries.map(e=>_adjHistRowHtml(e,e.no,false)).join('');
+    return;
+  }
+  const info=_adjHistAll&&_adjHistAll.branch===currentBranch?_adjHistAll:null;
+  const warn=!info?'กำลังโหลดประวัติรอบก่อน…':info.error?'⚠️ โหลดประวัติรอบก่อนไม่ได้ — ปิดหน้าต่างแล้วเปิดใหม่':'';   // ห้ามแสดงบางส่วนโดยเงียบ
+  if(rc)rc.textContent=`${groups.reduce((n,g)=>n+g.entries.length,0)} เอกสาร · ${groups.length} รอบ`;
+  body.innerHTML=(warn?note(warn,12):'')+(groups.map(g=>{
+    const label=(g.current?'รอบนี้ · ':'')+(g.round?'เริ่มนับ '+_adjHistFmtAt(g.round):'รอบที่ไม่ระบุเวลาเริ่มนับ')+` · ${g.entries.length} เอกสาร`;
+    return `<tr class="adj-hist-round"><td colspan="7" style="background:var(--surface2);font-weight:700;color:var(--text2);padding:8px 14px;cursor:default;">${esc(label)}</td></tr>`
+      +byTime(g.entries).map(e=>_adjHistRowHtml(e,g.live?e.no:g.round+'|'+e.no,!g.live)).join('');
+  }).join('')||note('ยังไม่มีประวัติ'));
 }
 // ── 📥 นำเข้าประวัติย้อนหลังจาก ERP (7 ต.ค. 2026 · ดูคอมเมนต์ที่สวิตช์ ADJUST_DOC_HISTORY_IMPORT) ─────────────────────────────
 // ใช้ตัวอ่านเดียวกับการ์ด 🧾 (_parseAdjErpRows: ด่านสาขา/คลัง · ตัดใบยกเลิก · ตัดก่อนวันเริ่มรอบ) แล้วแปลงเป็นเอกสารในประวัติ — ไม่แตะ {branch}_adjerp ของการ์ด
@@ -12718,12 +12850,14 @@ function _adjHistImportPlan(parsedList,existing,meta={}){
 // เพิ่มหลายเอกสารใน transaction เดียว (อ่าน-กรองเลขซ้ำ-เขียน) → {ok,added,skipped} | {ok:false,kind:'stale'|'fail',error} · ไม่ตรวจ "แถวทับ" (ประวัติอย่างเดียว)
 async function _adjHistImportSave(entries,branch,epoch,by){
   if(!_db)return {ok:false,kind:'fail',error:'ไม่ได้เชื่อมต่อ Cloud'};
-  let merged=null,added=0,skipped=0;
+  let merged=null,added=0,skipped=0,saved=null;
+  const keep=_adjHistArchiveOn();
   try{
     await _adjErpWithTimeout(_db.runTransaction(async tx=>{
-      merged=null;added=0;skipped=0;   // transaction อาจรันซ้ำ — เริ่มใหม่ทุกครั้ง
+      merged=null;added=0;skipped=0;saved=null;   // transaction อาจรันซ้ำ — เริ่มใหม่ทุกครั้ง
       const ref=_adjHistRef(branch);
       const snap=await tx.get(ref);
+      const arch=await _adjHistArchiveRead(tx,branch,keep);
       const cur=snap.exists?_adjHistFromDoc(snap.data()):null;
       const have=cur&&(cur.countResetAt||'')===epoch?cur.entries:[];
       const names=new Set(have.map(e=>e.no));
@@ -12734,6 +12868,7 @@ async function _adjHistImportSave(entries,branch,epoch,by){
       const payload=_adjHistToDoc(next,epoch,by);
       const kb=Math.ceil(_sessionBlobBytes(payload.entries_json)/1024);
       if(kb>=ADJ_HIST_MAX_KB)throw new Error(`ประวัติใหญ่ ${kb} KB ใกล้เพดาน Firestore — นำเข้าช่วงวันที่สั้นลง`);
+      saved=_adjHistArchiveWrite(tx,arch,cur,epoch,next,'',by);
       tx.set(ref,payload);
       merged={entries:next,by:by||'',at:new Date().toISOString()};
     }),20000);
@@ -12745,6 +12880,7 @@ async function _adjHistImportSave(entries,branch,epoch,by){
   if(currentBranch!==branch||(_countResetAt||'')!==epoch||!_adjHistEnabled())return {ok:false,kind:'stale'};
   _adjHistReadToken++;   // ผลอ่าน cloud ที่ค้างอยู่ (เก่ากว่าผลนี้) ห้ามทับ
   _adjHistApply(branch,epoch,merged.entries,merged.by,merged.at);
+  _adjHistArchiveApply(branch,saved);
   return {ok:true,added,skipped};
 }
 async function handleAdjHistImportFiles(event){
@@ -12908,7 +13044,7 @@ function updateAdjustDocPanel(){
     // ผลตรวจกับ ERP (local) — ของที่บันทึกไว้บน cloud ยังอยู่ เปิดป็อปอัพครั้งหน้าอ่านใหม่
     // ผู้ช่วยสาขายายังต้องใช้ผลนี้กับการ์ด "Stock Adj เข้าระบบ" (_adjErpCardOn) → ล้างเฉพาะเมื่อไม่มีใครใช้ (logout/สาขาอื่น/สวิตช์ปิด)
     if(!_adjErpCardOn()){_adjErp=null;_adjErpReadToken++;}
-    _adjHist=null;_adjHistLoadedFor=null;_adjHistReadToken++;_adjHistExpanded.clear();_adjHistUndoArm='';_adjHistImportCur=null;   // ประวัติปรับปรุง (local) — ของบน cloud ยังอยู่ ล็อกอินครั้งหน้าอ่านใหม่
+    _adjHist=null;_adjHistLoadedFor=null;_adjHistReadToken++;_adjHistExpanded.clear();_adjHistUndoArm='';_adjHistImportCur=null;_adjHistAll=null;_adjHistAllToken++;_adjHistScope='round';   // ประวัติปรับปรุง (local) — ของบน cloud ยังอยู่ ล็อกอินครั้งหน้าอ่านใหม่
     _adjErpAck=null;_adjErpAckReadToken++;_adjErpAckEdit='';   // รับทราบปรับยอดนอกใบ (local) — ของบน cloud ยังอยู่ เปิด 📦 ครั้งหน้าอ่านใหม่   // ประวัติปรับปรุง (local) — ของบน cloud ยังอยู่ ล็อกอินครั้งหน้าอ่านใหม่
   }else _loadAdjHistFromCloud();   // อ่านประวัติตอนเข้าใช้งาน (ไม่รอ) เพื่อให้ป้ายตัวเลขปุ่ม 📦 ไม่นับแถวที่ส่งออกไปแล้ว — กรองรอบนับตอนใช้ จึงไม่ต้องรอ _countResetAt
   updateAdjustDocCount();
