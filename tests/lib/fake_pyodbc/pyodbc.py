@@ -90,6 +90,14 @@ class _Cursor:
             table = re.search(r"OBJECT_ID\('(\w+)'\)", sql).group(1)
             can = 1 if table in s.get("writable_tables", []) else 0
             return self._set(["can_INSERT", "can_UPDATE", "can_DELETE"], [[can, can, can]])
+        if "r16" in s:   # query ของ r16 (เอกสารจ่าย/รับ/รออนุมัติ/อนุมัติ) — ข้อมูลแยกตามชนิดใน scenario["r16"]
+            part = ("approvals" if sql.startswith("SELECT H.SYSBRANCHID AS SYSBRANCHID")
+                    else "pending" if "FROM TRANS, VOUCHER, BRANCH, PERSON, EMPLOYEE" in sql
+                    else "sales" if "VOUCHERINOUT = 'O'" in sql
+                    else "receipts" if "VOUCHERINOUT = 'I'" in sql else None)
+            if part:
+                data = s["r16"].get(part, {"columns": [], "rows": []})
+                return self._set(data["columns"], [[_value(v) for v in row] for row in data["rows"]])
         if "CF_TRANDATE" in sql:   # รายการเคลื่อนไหวของ R01 (ตอน --compare)
             # แถว 5 ค่า = ไม่ได้อนุมัติทีหลัง CF_EFFECTIVE จึงเท่าวันที่เอกสาร · ค่าที่ 6 = เวลาที่มีผล
             moves = [row if len(row) == 6 else [*row, row[2]] for row in s.get("moves", [])]
