@@ -12,6 +12,7 @@
 MSSQL ของ ProMaxx (บัญชี stock_readonly อ่านอย่างเดียว)
   → stock_agent.py : SELECT ตามรายงาน R05.106 → เรียงแถว → เขียน out\R05.106.CSV
   → ../auto-r05/auto_r05_import.py --folder out  (บอทเดิม ด่านกันข้อมูลพังครบ) → Firestore global_r05
+  → (ตั้ง R05_COPY_FOLDER ไว้) วาง out\R05.106.CSV ที่โฟลเดอร์นั้นให้ระบบอื่นอ่าน เช่น AninMasterLocation
   → Telegram: ✅ หรือ ❌ ทุกครั้ง
 ```
 
@@ -216,7 +217,7 @@ IT เลือกเอง:
 |---|---|---|
 | Stock Count (Firestore) | `BOT05106` เรียก `auto-r05` | agent ตัวนี้ |
 | `anin_sale_support` (Supabase) | `BOT05106 --then-upload` และ `price-agent.mjs` | `price-agent.mjs` เปิดใช้อยู่แล้ว (อ่าน MSSQL รอบ 08:00) |
-| `AninMasterLocation` | `scripts/import-catalog.mjs` อ่าน `run-upload-stock\R05.106.CSV` | export เอง หรือเปลี่ยนไปอ่าน MSSQL |
+| `AninMasterLocation` | `scripts/import-catalog.mjs` (หรือแท็บ นำเข้าสินค้า) อ่าน `run-upload-stock\R05.106.CSV` | agent วางไฟล์ให้ที่เดิม (`R05_COPY_FOLDER` · ขั้นตอนข้อ 3) |
 
 ตอนนี้ Supabase จึงถูกเขียนสองรอบทุกเช้า: `BOT05106` 07:55 แล้ว agent ราคา 08:00 (เขียนทีหลัง จึงเป็นข้อมูลสุดท้าย)
 ถ้าบอทอัปล้มกลางคัน agent ราคารอบ 08:00 จะปฏิเสธ ("CSV upload is in progress") ให้กด Badge ดึงข้อมูลใหม่หลัง 15 นาที
@@ -227,11 +228,24 @@ IT เลือกเอง:
 ลำดับ:
 
 1. ช่วงเทียบผล (ต้องมี `BOT05106` เพราะใช้ CSV ของมันเทียบ) ✅ ผ่าน 25-27 ธ.ค. 2026 ตรงทุกไบต์
-2. สลับ agent เป็น `r05` ใช้จริง (เริ่ม 27 ธ.ค. 2026) โดยยังเปิด `BOT05106` ไว้ 1-2 สัปดาห์ และจัดการ `AninMasterLocation` ในช่วงนี้
-3. ปิด Task (ไม่ลบ): `Disable-ScheduledTask -TaskName "BOT05106"` · ย้อนกลับด้วย `Enable-ScheduledTask`
+2. สลับ agent เป็น `r05` ใช้จริง (เริ่ม 27 ธ.ค. 2026) โดยยังเปิด `BOT05106` ไว้ 1-2 สัปดาห์
+3. ปิดบอท และให้ agent วางไฟล์ให้ `AninMasterLocation` แทน ทำต่อกันในรอบเดียว:
+   1. อัปเดตโค้ด agent (หัวข้อ [อัปเดตโค้ด](#อัปเดตโค้ดบน-bigyamainpc) · ต้อง merge เข้า `main` ก่อน) แล้วตรวจว่าเป็นรุ่นที่มีการวางไฟล์ ต้องได้ `True`:
+      `Select-String -Path .\stock_agent.py -Pattern "def publish_r05" -Quiet`
+   2. ปิด Task (ไม่ลบ): `Disable-ScheduledTask -TaskName "BOT05106"`
+   3. เพิ่มบรรทัดนี้ใน `agent\.env`: `R05_COPY_FOLDER=C:\Users\AninMainPC\Desktop\run-upload-stock`
+   4. `py .\stock_agent.py check` ต้องเห็น `✅ R05_COPY_FOLDER: ...`
+   5. `py .\stock_agent.py r05` หนึ่งครั้ง · Telegram ต้องมี `📄 ก๊อปไฟล์ไป ...run-upload-stock\R05.106.CSV`
+      (ข้อมูลเท่าเดิมจะไม่เขียน Firestore ซ้ำ)
+
+**ย้อนกลับ:** ลบบรรทัด `R05_COPY_FOLDER` ออกจาก `.env` แล้ว `Enable-ScheduledTask -TaskName "BOT05106"`
+
+⚠️ อย่าตั้ง `R05_COPY_FOLDER` ระหว่างที่ `BOT05106` ยังรัน: ถ้าบอท export ไม่สำเร็จ ไฟล์ของ agent จะค้างอยู่แทน แล้วบอทจะดูเหมือนยังปกติ
+ถ้า agent ล้มเช้าไหน ไฟล์ของวันก่อนจะค้างอยู่ (มี ❌ ใน Telegram) · เทียบชื่อสินค้าและหมวดกับของ ProMaxx แล้วตรงกัน 28 ธ.ค. 2026
 
 **หลังอัปเดต ProMaxx:** agent ไม่ได้คลิกหน้าจอ แต่โครงฐานข้อมูลหรือตัวรายงานยังเปลี่ยนได้
-ให้ export R05.106 เองหนึ่งครั้งลง `run-upload-stock` แล้วรัน `py .\stock_agent.py r05 --compare`
+ให้ export R05.106 เองหนึ่งครั้งลง `run-upload-stock` (ทับไฟล์เดิม) แล้วรัน `py .\stock_agent.py r05 --compare`
+(ถ้าในโฟลเดอร์ยังเป็นไฟล์ที่ agent วางเอง `--compare` จะไม่ยอมเทียบกับตัวเอง)
 
 ## อัปเดตโค้ดบน BIGYAMAINPC
 
@@ -276,7 +290,7 @@ IT เลือกเอง:
 | `r01 --late` | เหมือน `r01` แต่เขียนแม้เลย 08:00 | 4 สาขา |
 | `notify-test` | ทดสอบ Telegram | ไม่ |
 
-exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Firestore · `2` ตั้งค่าผิด · `3` ฐานข้อมูล · `4` ตกด่านตรวจข้อมูล
+exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Firestore/วางไฟล์ให้ระบบอื่นไม่สำเร็จ · `2` ตั้งค่าผิด · `3` ฐานข้อมูล · `4` ตกด่านตรวจข้อมูล
 
 ดูผล: `Get-ScheduledTaskInfo -TaskName "StockAgentR05"` (หรือ `StockAgentR01`) และ `Get-Content .\stock_agent.log -Tail 40 -Encoding UTF8` (งาน `r01` เขียนที่ `stock_agent_r01.log`)
 
@@ -295,6 +309,7 @@ exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Fires
 | ลำดับแถวต่างกัน | ค่าตรงกันแล้ว ไม่กระทบการใช้งาน |
 | `ยังไม่ได้ติดตั้ง pyodbc` (ตอนรันจาก Task) | `.bat` หยิบ Python คนละตัว: ดูบรรทัด `using "..."` ใน `stock_agent.log` แล้วติดตั้ง pyodbc ให้ตัวนั้น |
 | `PermissionError` | มีคนเปิดไฟล์ใน `out\` ค้างไว้ (เช่นเปิดใน Excel) ให้ปิดแล้วรันใหม่ |
+| `ก๊อปไฟล์ R05 ไป ... ไม่สำเร็จ` | path ใน `R05_COPY_FOLDER` ผิด หรือมีคนเปิดไฟล์ปลายทางค้าง (เช่นใน Excel) แก้แล้วรัน `r05` ซ้ำได้ |
 
 ## สำหรับคนแก้โค้ด
 
@@ -302,5 +317,6 @@ exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Fires
 - ⛔ ห้าม commit `.env` และ `out/` (repo สาธารณะ)
 - SQL ของรายงานอยู่ใน `sql_queries.py` แก้ให้ตรงกับไฟล์ `.REP` แล้วรัน `cd tests && npm run test:logic -- stock-agent`
 - การเรียงแถวอยู่ใน `R05106_SORT` / `R01102_SORT` (ค่าจาก `sort=` ใน `.REP`)
+- วางไฟล์ให้ระบบอื่นเฉพาะเมื่อ auto-r05 ผ่านด่าน (`publish_r05`) · ห้ามถอด `is_own_copy`: `--compare` จะเทียบกับไฟล์ตัวเองแล้วขึ้น ✅ หลอก
 - `R01102_MOVES_SQL` (ใช้ตอน `--compare`) ต้องมีเงื่อนไขเอกสารชุดเดียวกับ subquery `CF_QUANTITY` (เทสตรวจ)
 - R01: กติกา "มีของวันนี้แล้วไม่เขียนทับ" และ "เลย 08:00 ไม่เขียนเอง" เป็นคำสั่งของผู้ใช้ ห้ามผ่อน
