@@ -2,7 +2,7 @@
 
 **สถานะ**
 - เฟส 1a (R05.106 ตารางบาร์โค้ด): ใช้จริงตั้งแต่ 27 ธ.ค. 2026 (Task `StockAgentR05` 07:00 · `BOT05106` ยังรันเป็นตัวสำรอง)
-- เฟส 2 (R01.102 ยอดคงเหลือ): โค้ดพร้อม ยังไม่ได้ลองกับฐานข้อมูลจริง เริ่มจาก[ช่วงเทียบ](#r01102-ยอดคงเหลือ-เฟส-2)
+- เฟส 2 (R01.102 ยอดคงเหลือ): อยู่[ช่วงเทียบ](#r01102-ยอดคงเหลือ-เฟส-2)กับฐานข้อมูลจริง ยังไม่ได้ใช้จริง (เทียบผ่านครั้งแรก 27 ธ.ค. 2026)
 
 รันบน BIGYAMAINPC (เครื่องที่มี SQL Server ของ ProMaxx)
 
@@ -178,9 +178,8 @@ Register-ScheduledTask -TaskName "StockAgentR01" -Action $A -Trigger $T -Setting
 ### สลับใช้จริง (หลังผ่านเกณฑ์)
 
 1. เช็กว่าไม่มีคนหรือระบบอื่นใช้ `Desktop\run-upload-stock\Allstock.CSV` เพราะ agent เขียนไฟล์ของตัวเองใน `out\` เท่านั้น
-2. เช็กว่าเว็บ sale support ไม่ได้พึ่ง `r01102-bot`: บอทนี้อัป `Allstock.CSV` เข้าตาราง `stock` บน Supabase ด้วย (ทั้ง Task `BOTR01102-CycleCount` และ `BOTR01102_Allstock`) ซึ่ง agent นี้ไม่ทำ
-   ถ้าเว็บนั้นใช้ตาราง `stock` ต้องมี `stock-agent.mjs` ของ `anin_sale_support` รันอยู่ก่อน
-3. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:30 แล้วปิด (ไม่ลบ) Task เดิมทั้งสอง ทำต่อกันในรอบเดียว (`BOTR01102-CycleCount` จะเลิกใช้ และมีขั้นเขียน `{สาขา}_r01` ได้เหมือนกัน):
+2. เช็กว่าเว็บ sale support ไม่ต้องพึ่ง `r01102-bot` (บอทนี้อัป `Allstock.CSV` เข้าตาราง `stock` บน Supabase ซึ่ง agent นี้ไม่ทำ): หน้า **CHECK STOCK** กด **ดึงข้อมูลล่าสุด** แล้วเวลา **ข้อมูล ณ** ต้องอัปเดต (`stock-agent` ของ `anin_sale_support` เป็นคนดึง · 28 ธ.ค. 2026 ผ่าน) ถ้าไม่อัปเดต อย่าเพิ่งปิดบอท
+3. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:30 แล้วปิด (ไม่ลบ) Task เดิมทั้งสาม ทำต่อกันในรอบเดียว (`BOTR01102-CycleCount` จะเลิกใช้ และมีขั้นเขียน `{สาขา}_r01` ได้เหมือนกัน):
 
 ```powershell
 $Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
@@ -189,6 +188,7 @@ $T = New-ScheduledTaskTrigger -Daily -At "07:30"
 Set-ScheduledTask -TaskName "StockAgentR01" -Action $A -Trigger $T
 Disable-ScheduledTask -TaskName "AutoR01-CycleCount"
 Disable-ScheduledTask -TaskName "BOTR01102-CycleCount"
+Disable-ScheduledTask -TaskName "BOTR01102_Allstock"
 ```
 
 4. เช้าแรกต้องมีข้อความ ✅ และในหน้าเว็บ R01 เป็นเวลาเช้าวันนั้น
@@ -237,6 +237,8 @@ IT เลือกเอง:
 
 วางทั้งก้อนใน PowerShell · ดึง `agent`, `auto-r05` และ `auto_r01_import.py` จาก `main` ทับของ stock-agent แล้วรัน `check`
 (`.env`, log และ `out\` ไม่อยู่ใน ZIP จึงไม่ถูกแตะ)
+
+⚠️ จนกว่าเฟส 2 จะ merge เข้า `main` ห้ามรันคำสั่งนี้บนเครื่องที่ใช้ `r01` อยู่: จะได้รุ่นที่ไม่มีคำสั่ง `r01`
 
 ```powershell
 & {
