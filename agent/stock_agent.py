@@ -16,10 +16,12 @@ exit code: 0 สำเร็จ · 1 ผิดพลาดอื่น หรื
 """
 import argparse
 import csv
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -48,6 +50,7 @@ except Exception:
 AGENT_DIR = Path(__file__).resolve().parent
 EXIT_OK, EXIT_ERROR, EXIT_CONFIG, EXIT_DB, EXIT_GUARD = 0, 1, 2, 3, 4
 R05_CSV_NAME = "R05.106.CSV"
+R05_COPY_STATE = "r05_copy.json"   # จดว่าไฟล์ไหนเป็นของที่ agent ก๊อปไปเอง (กัน --compare เทียบกับตัวเอง)
 IMPORT_TIMEOUT_SECONDS = 600
 FALLBACK = ("สำรอง: ถ้า BOT05106 ยังเปิดอยู่จะอัป R05 จาก CSV ให้เองราว 07:55 · "
             "ไม่งั้น export R05.106 จาก ProMaxx แล้วอัปผ่านเว็บใน Admin Mode")
@@ -126,6 +129,7 @@ def load_config():
         "r01_importer": Path(get("AUTO_R01_SCRIPT") or AGENT_DIR.parent / "auto-r01" / "auto_r01_import.py"),
         "promaxx_folder": Path(get("PROMAXX_CSV_FOLDER") or Path.home() / "Desktop" / "run-upload-stock"),
         "out_dir": Path(get("STOCK_AGENT_OUT") or AGENT_DIR / "out"),
+        "r05_copy_folder": get("R05_COPY_FOLDER").strip(),
     }
 
 
@@ -234,6 +238,46 @@ def run_importer(cfg, dry_run, script=None, name="auto-r05", extra=()):
     return process.returncode, notes
 
 
+# ── ส่งไฟล์ R05 ให้ระบบอื่น (เช่น AninMasterLocation) ─────────────────────────
+
+def _file_stamp(path):
+    return {"mtime_ns": path.stat().st_mtime_ns, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def publish_r05(cfg, source):
+    """ก๊อปไฟล์ R05.106 ที่ผ่านด่านแล้วไปวางที่ R05_COPY_FOLDER (ไม่ตั้ง = ไม่ทำ) คืนข้อความสรุป"""
+    if not cfg["r05_copy_folder"]:
+        return None
+    folder = Path(cfg["r05_copy_folder"])
+    target = folder / R05_CSV_NAME
+    part = folder / "R05.106.part.CSV"
+    try:
+        if not folder.is_dir():
+            raise OSError(f"ไม่พบโฟลเดอร์ {folder}")
+        shutil.copyfile(source, part)
+        os.replace(part, target)   # ผู้อ่านเห็นไฟล์เก่าหรือไฟล์ใหม่เต็มใบ ไม่เห็นครึ่งไฟล์
+    except OSError as e:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        reason = f"{type(e).__name__}: {e}" if e.errno else str(e)
+        raise AgentError(EXIT_ERROR, f"ก๊อปไฟล์ R05 ไป {target} ไม่สำเร็จ ({reason}) · "
+                         "ระบบที่อ่านไฟล์นี้จะได้ของเก่า") from e
+    state = {"path": str(target.resolve()), **_file_stamp(target)}
+    (cfg["out_dir"] / R05_COPY_STATE).write_text(json.dumps(state), encoding="utf-8")
+    return f"📄 ก๊อปไฟล์ไป {target}"
+
+
+def is_own_copy(cfg, path):
+    """ไฟล์นี้คือไฟล์ที่ agent ก๊อปไปเองและยังไม่มีใครเขียนทับใช่ไหม"""
+    try:
+        state = json.loads((cfg["out_dir"] / R05_COPY_STATE).read_text(encoding="utf-8"))
+        return state == {"path": str(path.resolve()), **_file_stamp(path)}
+    except (OSError, ValueError):
+        return False
+
+
 # ── เทียบกับ CSV ของ ProMaxx ─────────────────────────────────────────────────
 
 def find_promaxx_csv(folder):
@@ -283,6 +327,9 @@ def compare_r05(cfg):
     real = find_promaxx_csv(cfg["promaxx_folder"])
     if real is None:
         raise AgentError(EXIT_GUARD, f"ไม่พบไฟล์ R05.106*.CSV ของ ProMaxx ใน {cfg['promaxx_folder']}")
+    if is_own_copy(cfg, real):
+        raise AgentError(EXIT_GUARD, f"{real.name} ใน {cfg['promaxx_folder']} คือไฟล์ที่ agent ก๊อปไปเอง "
+                         "เทียบกับตัวเองไม่ได้ ให้ export R05.106 จาก ProMaxx ทับก่อนแล้วรันใหม่")
     mtime = datetime.fromtimestamp(real.stat().st_mtime)
     if mtime.date() != datetime.now().date():
         raise AgentError(EXIT_GUARD, f"{real.name} ของ ProMaxx ไม่ใช่ของวันนี้ "
@@ -312,12 +359,22 @@ def compare_r05(cfg):
 
 def job_r05(cfg, dry_run):
     load_importer(cfg["importer"])   # ตรวจว่ามีบอทก่อนดึงข้อมูล
-    _, count = export_r05(cfg)
+    target, count = export_r05(cfg)
     code, notes = run_importer(cfg, dry_run)
     if dry_run:
         return code
     if code == 0:
-        send_notice(cfg, "\n".join([f"✅ Stock agent · R05 จาก MSSQL {count:,} แถว · {host()}", *notes]))
+        mark = "✅"
+        try:
+            copied = publish_r05(cfg, target)
+        except AgentError as e:
+            log(f"❌ {e}")
+            mark, code, copied = "⚠️", e.code, f"❌ {e}"
+        else:
+            if copied:
+                log(copied)
+        notes = notes + ([copied] if copied else [])
+        send_notice(cfg, "\n".join([f"{mark} Stock agent · R05 จาก MSSQL {count:,} แถว · {host()}", *notes]))
     else:
         send_notice(cfg, "\n".join([f"❌ Stock agent · R05 ล้ม (exit {code}) · {host()}", *notes, FALLBACK]))
     return code
@@ -547,6 +604,11 @@ def check(cfg):
         fail(e.code, str(e))
     telegram_problem = notify.config_problem(cfg["telegram_token"], cfg["telegram_chat"])
     log(f"⚠️ Telegram: {telegram_problem}" if telegram_problem else "✅ ตั้งค่า Telegram แล้ว (ทดสอบด้วย notify-test)")
+    if cfg["r05_copy_folder"]:
+        if Path(cfg["r05_copy_folder"]).is_dir():
+            ok(f"R05_COPY_FOLDER: {cfg['r05_copy_folder']} (r05 สำเร็จแล้วจะก๊อป {R05_CSV_NAME} ไปวางทับ)")
+        else:
+            fail(EXIT_CONFIG, f"R05_COPY_FOLDER ไม่พบโฟลเดอร์ {cfg['r05_copy_folder']}")
     try:
         require_db_config(cfg)
     except AgentError as e:

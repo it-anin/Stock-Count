@@ -91,7 +91,7 @@ function setup({ db = {}, cloud = null, promaxx = EXPECTED } = {}) {
   fs.writeFileSync(p('.env'), ['MSSQL_SERVER=BIGYAMAINPC\\SQLSERVER', 'MSSQL_USER=stock_readonly',
     `MSSQL_PASSWORD='${PASSWORD}'`, `TELEGRAM_BOT_TOKEN=${TOKEN}`, 'TELEGRAM_CHAT_ID=-100200300'].join('\n'));
   const inherited = Object.fromEntries(Object.entries(process.env)
-    .filter(([k]) => !/^(MSSQL_|TELEGRAM_|STOCK_AGENT|AUTO_R05|PROMAXX_)|_proxy$/i.test(k)));
+    .filter(([k]) => !/^(MSSQL_|TELEGRAM_|STOCK_AGENT|AUTO_R05|PROMAXX_|R05_)|_proxy$/i.test(k)));
   const env = {
     ...inherited,
     PYTHONPATH: path.join(REPO, 'tests', 'lib', 'fake_pyodbc'),
@@ -332,4 +332,122 @@ test('Telegram: notify-test ส่งได้ · ส่งล้มไม่เ
   expect(r.out).toContain('ส่ง Telegram ไม่สำเร็จ: HTTP 500');
   expect(telegram.messages).toHaveLength(2);   // ลองซ้ำ 1 ครั้ง
   expect(r.out).not.toContain(TOKEN);
+});
+
+// ── ส่งไฟล์ R05 ให้ระบบอื่น (R05_COPY_FOLDER · AninMasterLocation) ────────────────
+const useCopyFolder = (s, folder) => fs.appendFileSync(s.p('.env'), `\nR05_COPY_FOLDER=${folder}\n`);
+const daysAgo = (n) => new Date(Date.now() - n * 86400e3);
+
+test('ไม่ตั้ง R05_COPY_FOLDER (ค่าเริ่มต้น) → ไม่วางไฟล์ให้ใคร ข้อความเดิม', async () => {
+  const s = setup({ promaxx: null });
+  const r = await run(s, 'r05');
+  expect(r.code, r.out).toBe(0);
+  expect(fs.readdirSync(s.p('promaxx'))).toEqual([]);
+  expect(fs.existsSync(s.p('out', 'r05_copy.json'))).toBe(false);
+  expect(telegram.messages[0].text).not.toContain('ก๊อป');
+});
+
+test('ตั้งแล้ว → หลังผ่านด่านวางไฟล์เดียวกับ out\\ ทับของเก่าทั้งใบ · ข้อมูลเดิมก็ยังวาง · --dry-run ไม่วาง', async () => {
+  const s = setup({ promaxx: null });
+  const share = s.p('share');
+  fs.mkdirSync(share);
+  useCopyFolder(s, share);
+  const target = path.join(share, 'R05.106.CSV');
+  fs.writeFileSync(target, 'ไฟล์เก่าของบอท');
+  fs.utimesSync(target, daysAgo(3), daysAgo(3));
+
+  let r = await run(s, 'r05', '--dry-run');
+  expect(r.code, r.out).toBe(0);
+  expect(fs.readFileSync(target, 'utf8')).toBe('ไฟล์เก่าของบอท');
+
+  r = await run(s, 'r05');
+  expect(r.code, r.out).toBe(0);
+  expect(fs.readFileSync(target)).toEqual(fs.readFileSync(s.p('out', 'R05.106.CSV')));
+  expect(fs.readdirSync(share)).toEqual(['R05.106.CSV']);
+  expect(telegram.messages[0].text.startsWith('✅')).toBe(true);
+  expect(telegram.messages[0].text).toContain(`📄 ก๊อปไฟล์ไป ${target}`);
+
+  fs.utimesSync(target, daysAgo(1), daysAgo(1));   // วันถัดไป ข้อมูลไม่เปลี่ยน (auto-r05 ไม่เขียน cloud)
+  r = await run(s, 'r05');
+  expect(r.code, r.out).toBe(0);
+  expect(cloudState(s).status).toEqual(['written', 'unchanged']);
+  expect(Date.now() - fs.statSync(target).mtimeMs).toBeLessThan(60e3);
+});
+
+test('R05 ตกด่าน → ไม่วางไฟล์ ของเก่าคงอยู่', async () => {
+  const s = setup({ cloud: { ...cloudDoc(EXPECTED), row_count: 100 } });
+  useCopyFolder(s, s.p('promaxx'));
+  const before = fs.readFileSync(s.p('promaxx', 'R05.106.CSV'));
+  const r = await run(s, 'r05');
+  expect(r.code, r.out).toBe(4);
+  expect(fs.readFileSync(s.p('promaxx', 'R05.106.CSV'))).toEqual(before);
+  expect(telegram.messages[0].text).not.toContain('ก๊อป');
+});
+
+test('วางไฟล์ไม่สำเร็จ → cloud เขียนแล้ว แต่ exit 1 และ Telegram ⚠️ บอกว่าระบบอื่นจะได้ของเก่า', async () => {
+  let s = setup({ promaxx: null });
+  useCopyFolder(s, s.p('no-such-folder'));
+  let r = await run(s, 'r05');
+  expect(r.code, r.out).toBe(1);
+  expect(cloudState(s).status).toEqual(['written']);
+  let { text } = telegram.messages[0];
+  expect(text.startsWith('⚠️')).toBe(true);
+  expect(text).toContain('ไม่พบโฟลเดอร์');
+  expect(text).toContain('จะได้ของเก่า');
+
+  // ปลายทางเขียนทับไม่ได้ (บน Windows = ไฟล์ถูกเปิดค้าง) → ไม่เหลือไฟล์ .part
+  s = setup({ promaxx: null });
+  telegram.messages.length = 0;
+  const share = s.p('share');
+  fs.mkdirSync(path.join(share, 'R05.106.CSV'), { recursive: true });
+  useCopyFolder(s, share);
+  r = await run(s, 'r05');
+  expect(r.code, r.out).toBe(1);
+  expect(fs.readdirSync(share)).toEqual(['R05.106.CSV']);
+  ({ text } = telegram.messages[0]);
+  expect(text.startsWith('⚠️')).toBe(true);
+  expect(text).toContain('ก๊อปไฟล์ R05 ไป');
+  expect(text).not.toContain('Traceback');
+});
+
+test('check: โฟลเดอร์ R05_COPY_FOLDER มีจริง = ผ่าน · ไม่มี = exit 2', async () => {
+  const s = setup();
+  useCopyFolder(s, s.p('promaxx'));
+  let r = await run(s, 'check');
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain(`R05_COPY_FOLDER: ${s.p('promaxx')}`);
+
+  useCopyFolder(s, s.p('no-such-folder'));   // บรรทัดหลังชนะ
+  r = await run(s, 'check');
+  expect(r.code, r.out).toBe(2);
+  expect(r.out).toContain('R05_COPY_FOLDER ไม่พบโฟลเดอร์');
+});
+
+test('compare: ไม่เทียบกับไฟล์ที่ agent วางเอง · export จาก ProMaxx ทับแล้วเทียบได้', async () => {
+  const s = setup({ promaxx: null });
+  useCopyFolder(s, s.p('promaxx'));
+  let r = await run(s, 'r05');
+  expect(r.code, r.out).toBe(0);
+  const target = s.p('promaxx', 'R05.106.CSV');
+  telegram.messages.length = 0;
+
+  r = await run(s, 'r05', '--compare');
+  expect(r.code, r.out).toBe(4);
+  expect(telegram.messages[0].text).toContain('ไฟล์ที่ agent ก๊อปไปเอง');
+
+  const copied = fs.readFileSync(target);
+  // เนื้อหาเปลี่ยนแต่เวลาเท่าเดิมถึงระดับ ns ก็ไม่ใช่ไฟล์ของ agent แล้ว (Node ตั้งเวลาได้แค่ระดับ ms จึงใช้ Python)
+  execFileSync(findPython(), ['-X', 'utf8', '-c',
+    'import os,sys; t=sys.argv[1]; st=os.stat(t); open(t,"w",newline="",encoding="utf-8").write(sys.argv[2]); '
+    + 'os.utime(t, ns=(st.st_atime_ns, st.st_mtime_ns))', target, promaxxCsv(EXPECTED)]);
+  expect(fs.readFileSync(target)).not.toEqual(copied);
+  r = await run(s, 'r05', '--compare');
+  expect(r.code, r.out).toBe(0);
+
+  // ProMaxx export ทับด้วยเนื้อหาเดียวกันแต่เวลาใหม่ ก็ถือว่าเป็นของ ProMaxx
+  fs.writeFileSync(target, copied);
+  const later = new Date(Date.now() + 5e3);
+  fs.utimesSync(target, later, later);
+  r = await run(s, 'r05', '--compare');
+  expect(r.code, r.out).toBe(0);
 });
