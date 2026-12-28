@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { findPython } = require('../../lib/python');
+const { stripSqlComments } = require('../../lib/sql-comments');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
 // STOCK_AGENT_DIR = สำเนาที่ใส่บั๊กจงใจ (mutation testing) · ปกติไม่ตั้ง
@@ -215,7 +216,7 @@ used = {t: sorted({c.upper() for c in re.findall(rf'\\b{a}\\.(\\w+)', q.R01102_S
         for a, t in (('H', 'TRANS'), ('D', 'TRANDETAILITEM'), ('V', 'VOUCHER'))}
 print(json.dumps({'columns': top_level_aliases(q.R01102_SQL), 'subquery': conditions(subquery),
     'moves': conditions(moves), 'moves_sql': moves, 'tables': sorted(tables), 'full': list(q.R01102_TABLES),
-    'granted': q.R01102_COLUMNS, 'used': used, 'comment': '//' in q.R01102_SQL or '<filter' in q.R01102_SQL,
+    'granted': q.R01102_COLUMNS, 'all_granted': q.column_grants(), 'used': used, 'comment': '//' in q.R01102_SQL or '<filter' in q.R01102_SQL,
     'index': [m.COL_BRANCH, m.COL_SKU, m.COL_NAME, m.COL_QTY, m.COL_CAT]}))
 `;
   const out = JSON.parse(execFileSync(findPython(), ['-B', '-X', 'utf8', '-c', code], { encoding: 'utf8' }));
@@ -234,12 +235,12 @@ print(json.dumps({'columns': top_level_aliases(q.R01102_SQL), 'subquery': condit
   for (const [table, columns] of Object.entries(out.used)) {
     expect(columns.filter((c) => !out.granted[table].map((x) => x.toUpperCase()).includes(c)), table).toEqual([]);
   }
-  const script = fs.readFileSync(path.join(AGENT_DIR, 'create_stock_readonly.sql'), 'utf8');
+  const script = stripSqlComments(fs.readFileSync(path.join(AGENT_DIR, 'create_stock_readonly.sql'), 'utf8'));
   const full = [...script.matchAll(/GRANT SELECT ON OBJECT::dbo\.(\w+)\s+TO \[stock_readonly\]/g)].map((x) => x[1]);
   expect(full.slice().sort()).toEqual([...new Set([...R05_TABLES, ...out.full])].sort());
   const columns = Object.fromEntries([...script.matchAll(/GRANT SELECT ON OBJECT::dbo\.(\w+)\s*\(([^)]+)\)\s+TO \[stock_readonly\]/g)]
     .map((x) => [x[1], x[2].split(',').map((c) => c.trim())]));
-  expect(columns).toEqual(out.granted);
+  expect(columns).toEqual(out.all_granted);                      // สคริปต์รวมสิทธิ์ของทุกรายงาน (R01 + R16)
   const listed = script.slice(script.indexOf('WHERE o.name IN'), script.indexOf('ORDER BY o.name'));
   expect([...listed.matchAll(/'(\w+)'/g)].map((x) => x[1]).sort()).toEqual([...full, ...Object.keys(columns)].sort());
 });
@@ -509,7 +510,7 @@ test('check: คอลัมน์ที่ยังไม่ GRANT หรือ
     expect(r.out).toContain(`อ่าน ${t} ได้ และเขียนไม่ได้`);
   }
   expect(calls(s).filter(([k]) => k === 'execute').every(([, sql]) => sql.startsWith('SELECT'))).toBe(true);
-  expect(calls(s).some(([, sql]) => sql === 'SELECT TOP (1) SYSVOUCHERID, FSTOCKMAIN FROM VOUCHER')).toBe(true);
+  expect(calls(s).some(([, sql]) => sql === 'SELECT TOP (1) SYSVOUCHERID, FSTOCKMAIN, VOUCHERINOUT FROM VOUCHER')).toBe(true);
 
   s = setup({ db: { denied_columns: { TRANS: 'TRANNO' } } });
   r = await run(s, 'check');

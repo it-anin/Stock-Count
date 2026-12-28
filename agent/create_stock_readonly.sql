@@ -6,7 +6,7 @@
       ถ้ามีบัญชีแล้ว ไม่ต้องแก้อะไร กดรันได้เลย
 */
 
--- ขั้นที่ 0: ดูว่าตารางที่ใช้อยู่ schema ไหน ต้องเห็นครบ 17 ตาราง และเป็น dbo ทั้งหมด
+-- ขั้นที่ 0: ดูว่าตารางที่ใช้อยู่ schema ไหน ต้องเห็นครบ 19 ตาราง และเป็น dbo ทั้งหมด
 --            ถ้าไม่ใช่ dbo ให้หยุดแล้วแจ้งก่อนรันส่วนที่เหลือ
 USE [MSMAXX];
 SELECT s.name AS schema_name, o.name AS table_name
@@ -14,7 +14,8 @@ FROM sys.objects o
 JOIN sys.schemas s ON s.schema_id = o.schema_id
 WHERE o.name IN ('ITEMS', 'ITEMBARCODE', 'ITEMUNIT', 'UNITNAME', 'ITEMPRICELEVEL',
                  'ITEMGROUPL1', 'ITEMGROUPL2', 'ITEMGROUPL3', 'ITEMGROUPL4', 'ITEMGROUPL5', 'COMPANY',
-                 'ITEMPRICELEVELONBRANCH', 'WAREHOUSE', 'BRANCH', 'TRANS', 'TRANDETAILITEM', 'VOUCHER')
+                 'ITEMPRICELEVELONBRANCH', 'WAREHOUSE', 'BRANCH', 'TRANS', 'TRANDETAILITEM', 'VOUCHER',
+                 'PERSON', 'EMPLOYEE')
 ORDER BY o.name;
 GO
 
@@ -45,7 +46,7 @@ GO
 ALTER ROLE [db_denydatawriter] ADD MEMBER [stock_readonly];
 GO
 
--- ขั้นที่ 4: ให้อ่านเฉพาะตารางที่ใช้ (R05.106 และ R01.102) · เฟสถัดไปจะเพิ่มตารางในสคริปต์นี้
+-- ขั้นที่ 4: ให้อ่านเฉพาะตารางที่ใช้ (R05.106 · R01.102 · R16 สาขายา) · เฟสถัดไปจะเพิ่มตารางในสคริปต์นี้
 GRANT SELECT ON OBJECT::dbo.ITEMS          TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.ITEMBARCODE    TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.ITEMUNIT       TO [stock_readonly];
@@ -62,12 +63,16 @@ GRANT SELECT ON OBJECT::dbo.WAREHOUSE      TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.BRANCH         TO [stock_readonly];
 GO
 
--- ตารางเอกสาร (มียอดขาย ลูกค้า ราคา) ให้อ่านเฉพาะคอลัมน์ที่ใช้คิดยอดคงเหลือเท่านั้น
+-- ตารางเอกสาร (มียอดขาย ลูกค้า ราคา) ให้อ่านเฉพาะคอลัมน์ที่ใช้คิดยอดคงเหลือและ R16 เท่านั้น
+-- DATEAPPROVE = เวลาอนุมัติ ใช้ตอน --compare · SYSPERSONID/SYSSALEID ใช้แค่ JOIN ของ R04.166
 GRANT SELECT ON OBJECT::dbo.TRANS (SYSTRANNO, TRANNO, TRANDATE, SYSVOUCHERID, SYSBRANCHID, SYSWAREHOUSEID,
                                    FCANCEL, FAPPROVE, FTaxInvoiceReplacement, FVoidTaxInvoice,
-                                   DATEAPPROVE) TO [stock_readonly];   -- เวลาอนุมัติ ใช้ตอน r01 --compare
-GRANT SELECT ON OBJECT::dbo.TRANDETAILITEM (SYSTRANNO, SYSITEMID, BASEQUANTITY, FPROCESS) TO [stock_readonly];
-GRANT SELECT ON OBJECT::dbo.VOUCHER (SYSVOUCHERID, FSTOCKMAIN) TO [stock_readonly];
+                                   DATEAPPROVE, SYSPERSONID, SYSSALEID) TO [stock_readonly];
+GRANT SELECT ON OBJECT::dbo.TRANDETAILITEM (SYSTRANNO, SYSITEMID, BASEQUANTITY, FPROCESS, SCANCODE) TO [stock_readonly];
+GRANT SELECT ON OBJECT::dbo.VOUCHER (SYSVOUCHERID, FSTOCKMAIN, VOUCHERINOUT) TO [stock_readonly];
+-- ลูกค้าและพนักงาน: อ่านได้แค่คอลัมน์ ID (อ่านชื่อไม่ได้) ใช้ JOIN ให้ได้แถวเดียวกับรายงาน R04.166
+GRANT SELECT ON OBJECT::dbo.PERSON (SYSPERSONID) TO [stock_readonly];
+GRANT SELECT ON OBJECT::dbo.EMPLOYEE (SYSEMPID) TO [stock_readonly];
 GO
 
 -- ยกเลิกทั้งหมด (ถ้าต้องการ):  USE [MSMAXX]; DROP USER [stock_readonly];  USE [master]; DROP LOGIN [stock_readonly];

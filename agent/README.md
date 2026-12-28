@@ -3,6 +3,7 @@
 **สถานะ**
 - เฟส 1a (R05.106 ตารางบาร์โค้ด): ใช้จริงตั้งแต่ 27 ธ.ค. 2026 (Task `StockAgentR05` 07:00 · [ปิด `BOT05106` แล้ว](#bot05106-ปิดแล้ว-28-ธค-2026) 28 ธ.ค. 2026)
 - เฟส 2 (R01.102 ยอดคงเหลือ): อยู่[ช่วงเทียบ](#r01102-ยอดคงเหลือ-เฟส-2)กับฐานข้อมูลจริง ยังไม่ได้ใช้จริง (เทียบผ่านครั้งแรก 27 ธ.ค. 2026)
+- เฟส 3 (R16 สาขายา): โค้ดพร้อม ยังไม่ได้ติดตั้ง ([ติดตั้ง เทียบ และสลับ](#r16-สาขายา-เฟส-3))
 
 รันบน BIGYAMAINPC (เครื่องที่มี SQL Server ของ ProMaxx)
 
@@ -18,6 +19,8 @@ MSSQL ของ ProMaxx (บัญชี stock_readonly อ่านอย่า
 
 R01.102 เดินแบบเดียวกัน: `SELECT` → `out\Allstock.csv` → `../auto-r01/auto_r01_import.py --folder out --no-export` (ไม่คลิกหน้าจอ) → `{WH,SRC,KKL,SSS}_r01`
 
+R16 สาขายา: `SELECT` → `out\r16\R16104.CSV` · `R16103.CSV` · `R04.166.CSV` แล้ว `auto-r16` ตัวเดิม (Task 21:10) อ่านจากโฟลเดอร์นั้นด้วย `--folder` · agent ไม่เขียน Firestore และไม่ Confirm เอง
+
 ตัวบอทเดิมไม่ถูกแก้ กติกาแปลงข้อมูลจึงอยู่ที่เดิมที่เดียว และยังอัป CSV สำรองผ่านเว็บได้เหมือนเดิม
 
 ## ติดตั้งบน BIGYAMAINPC (ทำครั้งเดียว)
@@ -25,10 +28,10 @@ R01.102 เดินแบบเดียวกัน: `SELECT` → `out\Allstoc
 ### 1. สร้างบัญชี SQL อ่านอย่างเดียว
 
 เปิด SSMS ล็อกอินด้วยบัญชีผู้ดูแล แล้วเปิด `create_stock_readonly.sql`
-1. ไฮไลต์เฉพาะ **ขั้นที่ 0** แล้วกด F5 ต้องเห็น 17 ตาราง และ `schema_name` เป็น `dbo` ทั้งหมด
+1. ไฮไลต์เฉพาะ **ขั้นที่ 0** แล้วกด F5 ต้องเห็น 19 ตาราง และ `schema_name` เป็น `dbo` ทั้งหมด
 2. ใส่รหัสที่บรรทัด `@password` แล้วกด F5 ทั้งไฟล์ (ถ้าลืมใส่ สคริปต์จะไม่สร้างบัญชี) · ปิดไฟล์โดย **ไม่บันทึก** (repo สาธารณะ)
 
-มีบัญชีแล้ว (ติดตั้งเฟส 1a ไปแล้ว) ไม่ต้องใส่รหัส กด F5 ทั้งไฟล์ได้เลย ขั้นที่ 1 จะขึ้นว่ามีบัญชีแล้วและข้ามไป
+มีบัญชีแล้ว (ติดตั้งเฟสก่อนหน้าไปแล้ว) ไม่ต้องใส่รหัส กด F5 ทั้งไฟล์ได้เลย ขั้นที่ 1 จะขึ้นว่ามีบัญชีแล้วและข้ามไป
 
 ### 2. ก๊อปไฟล์
 
@@ -184,6 +187,108 @@ IT เลือกเอง:
 ⚠️ ทุกวิธีมีความเสี่ยงเดียวกัน ถ้ามีการ**ขายหลังเปิดร้าน**ไปแล้ว ยอดที่ดึงใหม่หักยอดขายช่วงนั้นแล้ว
 แต่ R16 ตอนเย็นครอบทั้งวัน ตอน Confirm จะบวกกลับซ้ำ → ขึ้น Stock Adj ปลอม ให้ดูรายการที่ขายช่วงนั้นก่อน Confirm
 
+## R16 สาขายา (เฟส 3)
+
+แทนบอท `BOT16104` (R16.104) และ `BOT16103` (R16.103 + R04.166) ที่คลิกหน้าจอ ProMaxx
+agent ดึง 3 ไฟล์ของวันนี้จากฐานข้อมูล หัวคอลัมน์เหมือนของจริง แต่เติมแค่คอลัมน์ที่ `auto-r16` อ่าน (ไม่ดึงชื่อคน ยอดเงิน ราคา)
+การหักยอด ใบรับ เอกสารรออนุมัติ และ Confirm ยังอยู่ใน `auto-r16` ตัวเดิมทั้งหมด
+
+### เตรียม (ครั้งเดียว)
+
+1. รัน `create_stock_readonly.sql` ใหม่ทั้งไฟล์ (เพิ่มสิทธิ์อ่านคอลัมน์ของ R16 · `PERSON`/`EMPLOYEE` ได้แค่คอลัมน์ ID)
+2. [อัปเดตโค้ด](#อัปเดตโค้ดบน-bigyamainpc) agent
+3. เพิ่มใน `agent\.env` บรรทัดนี้ (ไฟล์เดียวกับที่ Task `AutoR16Import` รัน):
+   `AUTO_R16_SCRIPT=C:\Users\AninMainPC\Automation\auto-r16\auto_r16_import.py`
+4. `py .\stock_agent.py check` ต้องเห็น `✅ บอท auto-r16` และ `ผลตรวจ: ผ่านทั้งหมด`
+
+### ช่วงเทียบ (บอทเดิมยังทำงานตามปกติ)
+
+รันหลังบอทเดิม export เสร็จและหลัง `auto-r16` รอบ 21:10 (ไฟล์ R16104 เสร็จราว 21:05) เช่น 21:20:
+
+```powershell
+cd C:\Users\AninMainPC\Automation\stock-agent\agent
+py .\stock_agent.py r16 --compare
+```
+
+คำสั่งนี้ **ไม่เขียน Firestore** · เขียนไฟล์ของ agent ที่ `out\r16-compare` เทียบกับไฟล์ของบอทใน `Desktop\run-upload-stock`
+แล้วให้ `auto-r16 --dry-run` ตรวจไฟล์ของ agent (พร้อมใบรับ 3 สาขา) · รายละเอียดอยู่ที่ `out\r16-compare\compare-r16-*.txt`
+
+| ในข้อความ | หมายความว่า | ต้องทำอะไร |
+|---|---|---|
+| ตรงกัน | ข้อมูลเท่าของบอท | ไม่ต้อง |
+| บันทึกหลังบอท export | บิล/ใบที่เกิดหลังไฟล์ของบอท | ไม่ต้อง |
+| อนุมัติหลังบอท export | ใบรับรออนุมัติถูกอนุมัติ (ProMaxx ออกใบใหม่แทน) | ไม่ต้อง |
+| ยกเลิกบิลหลังบอท export | บิลหรือใบถูกยกเลิกหลังบอท export | ไม่ต้อง |
+| อธิบายไม่ได้ | ดึงไม่ตรง | ส่งข้อความกับไฟล์รายละเอียดมาตรวจ |
+
+ตั้งให้เทียบทุกคืน 21:20:
+
+```powershell
+$Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
+$A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r16 --compare" -WorkingDirectory $Root
+$T = New-ScheduledTaskTrigger -Daily -At "21:20"
+$S = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
+Register-ScheduledTask -TaskName "StockAgentR16" -Action $A -Trigger $T -Settings $S `
+       -Description "Stock agent: R16 จาก MSSQL (ช่วงเทียบ)" -Force
+```
+
+(ไม่ใส่ `-StartWhenAvailable`: ถ้าเครื่องปิดตอน 21:20 การรันชดเชยตอนเช้าจะได้ข้อมูลของวันใหม่ที่ยังไม่มีอะไร)
+
+**เกณฑ์ผ่าน:** ✅ ติดกัน 7 คืน และในนั้นมีคืนที่มีใบรับอย่างน้อย 2 คืน กับคืนที่มีใบรออนุมัติ (R04.166) อย่างน้อย 1 คืน
+ถ้าไม่เกิดเอง ให้สาขาทำใบทดสอบด้วยสินค้า TEST
+
+### สลับใช้จริง (หลังผ่านเกณฑ์)
+
+1. เช็กว่าไม่มีคนหรือระบบอื่นอ่าน `R16104.CSV` `R16103.CSV` `R04.166.CSV` ใน `Desktop\run-upload-stock`
+2. ให้ agent สร้างไฟล์ 21:02 (ก่อน `auto-r16` 21:10):
+
+```powershell
+$Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
+$A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r16" -WorkingDirectory $Root
+$T = New-ScheduledTaskTrigger -Daily -At "21:02"
+$S = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 4) `
+       -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 2)
+Set-ScheduledTask -TaskName "StockAgentR16" -Action $A -Trigger $T -Settings $S
+```
+
+3. ให้ `auto-r16` อ่านจากโฟลเดอร์ของ agent (ต่อท้าย flag เดิม ไม่แตะ flag อื่น):
+
+```powershell
+$t = Get-ScheduledTask -TaskName "AutoR16Import"
+$t.Actions[0].Arguments                     # จดของเดิมไว้
+if ($t.Actions[0].Arguments -match '--folder') { throw 'มี --folder อยู่แล้ว' }
+$t.Actions[0].Arguments += ' --folder C:\Users\AninMainPC\Automation\stock-agent\agent\out\r16'
+Set-ScheduledTask -InputObject $t
+```
+
+4. คืนแรก: Telegram ของ agent ต้องขึ้น ✅ ราว 21:02 และของ `auto-r16` ราว 21:10 · เช้าถัดมาตรวจผล Stock Adj ในเว็บ
+5. เปิด `BOT16104`/`BOT16103` คู่ไว้อีก 1 สัปดาห์ (เป็นทางสำรอง) แล้วจึงปิด:
+   `Disable-ScheduledTask -TaskName "BOT16104"` และ `Disable-ScheduledTask -TaskName "BOT16103"`
+
+**ย้อนกลับ** (ถ้าปิดบอทแล้ว ให้เปิดกลับก่อนด้วย `Enable-ScheduledTask`):
+
+```powershell
+$t = Get-ScheduledTask -TaskName "AutoR16Import"
+$t.Actions[0].Arguments = $t.Actions[0].Arguments -replace ' --folder \S+', ''
+Set-ScheduledTask -InputObject $t
+Disable-ScheduledTask -TaskName "StockAgentR16"
+```
+
+### คืนที่ agent ล้ม
+
+Telegram จะมี `❌ Stock agent · R16 ล้ม` และ `auto-r16` จะ ❌ ตาม (ไม่มีไฟล์) ทำก่อนเที่ยงคืน:
+
+- **บอทเดิมยังเปิดอยู่:** รัน `auto-r16` ด้วยมือโดย **ไม่ใส่** `--folder` (flag อื่นเหมือนใน Task) จะอ่านไฟล์ของบอท · ผลดูใน Telegram หรือ `auto_r16.log`
+
+  ```powershell
+  cd C:\Users\AninMainPC\Automation\auto-r16
+  .\run_auto_r16.bat --confirm --confirm-branch "SSS,KKL,SRC" --r103 --r103-branch "SSS,KKL,SRC"
+  ```
+
+- **ปิดบอทแล้ว:** แก้สาเหตุ รัน `Start-ScheduledTask -TaskName "StockAgentR16"` รอเกิน 1 นาที (auto-r16 ต้องการไฟล์ที่นิ่ง) แล้ว `Start-ScheduledTask -TaskName "AutoR16Import"`
+
+หลังอัปเดต ProMaxx ให้เทียบใหม่ด้วย `r16 --compare` อีกรอบ (ต้องมีไฟล์ของบอท: ถ้าปิดบอทแล้ว เปิดกลับชั่วคราว)
+
 ## BOT05106 ปิดแล้ว (28 ธ.ค. 2026)
 
 เลิกใช้เพราะเป็นบอทคลิกเมาส์ในโปรแกรม ถ้า SeniorSoft อัปเดตแล้วหน้าจอเปลี่ยน บอทจะทำงานผิด · Task ถูกปิด (`Disabled`) ไม่ได้ลบ
@@ -260,11 +365,13 @@ Start-ScheduledTask -TaskName "BOT05106"
 | `r01 --dry-run` | ให้ auto-r01 ตรวจด่าน ไม่แจ้ง Telegram | ไม่ |
 | `r01` | ใช้จริงตามตาราง[กติกา R01](#r01102-ยอดคงเหลือ-เฟส-2) | 4 สาขา |
 | `r01 --late` | เหมือน `r01` แต่เขียนแม้เลย 08:00 | 4 สาขา |
+| `r16 --compare` | เทียบกับไฟล์ของบอท แล้วซ้อม `auto-r16` + แจ้ง Telegram | ไม่ |
+| `r16` | เขียน 3 ไฟล์ที่ `out\r16` ให้ `auto-r16` + แจ้ง Telegram | ไม่ (`auto-r16` เป็นคนเขียน) |
 | `notify-test` | ทดสอบ Telegram | ไม่ |
 
 exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Firestore/วางไฟล์ให้ระบบอื่นไม่สำเร็จ · `2` ตั้งค่าผิด · `3` ฐานข้อมูล · `4` ตกด่านตรวจข้อมูล
 
-ดูผล: `Get-ScheduledTaskInfo -TaskName "StockAgentR05"` (หรือ `StockAgentR01`) และ `Get-Content .\stock_agent.log -Tail 40 -Encoding UTF8` (งาน `r01` เขียนที่ `stock_agent_r01.log`)
+ดูผล: `Get-ScheduledTaskInfo -TaskName "StockAgentR05"` (หรือ `StockAgentR01` / `StockAgentR16`) และ `Get-Content .\stock_agent.log -Tail 40 -Encoding UTF8` (งาน `r01` เขียนที่ `stock_agent_r01.log` · งาน `r16` ที่ `stock_agent_r16.log`)
 
 ## แก้ปัญหา
 
@@ -282,6 +389,10 @@ exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Fires
 | `ยังไม่ได้ติดตั้ง pyodbc` (ตอนรันจาก Task) | `.bat` หยิบ Python คนละตัว: ดูบรรทัด `using "..."` ใน `stock_agent.log` แล้วติดตั้ง pyodbc ให้ตัวนั้น |
 | `PermissionError` | มีคนเปิดไฟล์ใน `out\` ค้างไว้ (เช่นเปิดใน Excel) ให้ปิดแล้วรันใหม่ |
 | `ก๊อปไฟล์ R05 ไป ... ไม่สำเร็จ` | path ใน `R05_COPY_FOLDER` ผิด หรือมีคนเปิดไฟล์ปลายทางค้าง (เช่นใน Excel) แก้แล้วรัน `r05` ซ้ำได้ |
+| `ไฟล์ของบอท... ยังเทียบไม่ได้` (ตอน `r16 --compare`) | บอท export ยังไม่เสร็จ หรือคืนนั้นบอทไม่รัน รันใหม่ภายหลัง |
+| `ไม่มีเอกสารจ่ายของวันนี้` | 3 สาขาไม่มีบิลเลย หรือวันที่ของเครื่องผิด |
+| `ไม่ผ่านด่านหัวคอลัมน์ของ auto-r16` | `auto-r16` บนเครื่องใหม่กว่า agent ให้อัปเดตโค้ด agent |
+| `ไม่พบบอท auto-r16` | ตั้ง `AUTO_R16_SCRIPT` ใน `.env` ให้ตรงกับไฟล์ที่ Task `AutoR16Import` รัน |
 
 ## สำหรับคนแก้โค้ด
 
@@ -292,3 +403,5 @@ exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Fires
 - วางไฟล์ให้ระบบอื่นเฉพาะเมื่อ auto-r05 ผ่านด่าน (`publish_r05`) · ห้ามถอด `is_own_copy`: `--compare` จะเทียบกับไฟล์ตัวเองแล้วขึ้น ✅ หลอก
 - `R01102_MOVES_SQL` (ใช้ตอน `--compare`) ต้องมีเงื่อนไขเอกสารชุดเดียวกับ subquery `CF_QUANTITY` (เทสตรวจ)
 - R01: กติกา "มีของวันนี้แล้วไม่เขียนทับ" และ "เลย 08:00 ไม่เขียนเอง" เป็นคำสั่งของผู้ใช้ ห้ามผ่อน
+- R16: เงื่อนไขของ `R16_ROWS_SQL` / `R04166_ROWS_SQL` ต้องเท่ารายงาน (`R16104_REPORT_SQL` / `R04166_REPORT_SQL` ในไฟล์เดียวกัน) บวกแค่วันและสาขา (เทสตรวจ)
+- R16: ⛔ ดึง R04.166 ก่อน R16.103 เสมอ · คอลัมน์ bit ต้องเป็น `1`/`0` (auto-r16 เช็คบิลยกเลิกด้วย `== "1"`) · ห้ามดึงชื่อคน ยอดเงิน ราคา · ห้ามแก้ `auto-r16` เพื่อให้ agent ผ่าน

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV แล้วส่งให้บอทนำเข้าเดิม (R05.106 · R01.102)
+"""Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV แล้วส่งให้บอทนำเข้าเดิม (R05.106 · R01.102 · R16 สาขายา)
 
     python stock_agent.py check          ตรวจการตั้งค่า ฐานข้อมูล และสิทธิ์ (ไม่เขียนอะไร)
     python stock_agent.py r05 --compare  ช่วงทดลอง: เทียบกับ CSV ของ ProMaxx ไม่เขียน Firestore
@@ -10,6 +10,8 @@
     python stock_agent.py r01 --dry-run  ให้ auto-r01 ตรวจด่านของมัน แต่ไม่เขียน
     python stock_agent.py r01            ใช้จริง: เขียน R01 ครบ 4 สาขาผ่าน auto-r01
     python stock_agent.py r01 --late     เขียนแม้เลย 08:00 (IT ตัดสินใจเองเท่านั้น ดู README)
+    python stock_agent.py r16 --compare  ช่วงทดลอง (หลังบอท export ราว 21:05): เทียบกับไฟล์ของบอท แล้วซ้อม auto-r16 ไม่เขียน
+    python stock_agent.py r16            ใช้จริง (หลัง 21:00): เขียน R16104/R16103/R04.166.CSV ให้ auto-r16 อ่าน
     python stock_agent.py notify-test    ส่งข้อความทดสอบเข้า Telegram
 
 exit code: 0 สำเร็จ · 1 ผิดพลาดอื่น หรืออ่าน/เขียน Firestore ไม่ได้ · 2 ตั้งค่าผิด · 3 ฐานข้อมูล · 4 ตกด่านตรวจข้อมูล
@@ -32,14 +34,17 @@ from collections import Counter
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from time import sleep
 
 sys.dont_write_bytecode = True   # ไม่สร้าง __pycache__ ในโฟลเดอร์ของบอทอื่น
 
 import mssql_readonly as db
 import notify
 import r01_compare
-from sql_queries import (R01102_COLUMNS, R01102_SORT, R01102_SQL, R01102_TABLES, R05106_SORT, R05106_SQL,
-                         R05106_TABLES, r01_moves_sql)
+import r16_compare
+from sql_queries import (R01102_SORT, R01102_SQL, R01102_TABLES, R04166_HEADERS, R05106_SORT, R05106_SQL,
+                         R05106_TABLES, R16_ROW_HEADERS, R16_TABLES, column_grants, r01_moves_sql, r04166_sql,
+                         r16_approvals_sql, r16_rows_sql)
 
 try:   # กันภาษาไทย/อีโมจิทำให้ล้มบน console ของ Windows (cp874)
     sys.stdout.reconfigure(encoding="utf-8")
@@ -127,6 +132,7 @@ def load_config():
         "telegram_chat": get("TELEGRAM_CHAT_ID").strip(),
         "importer": Path(get("AUTO_R05_SCRIPT") or AGENT_DIR.parent / "auto-r05" / "auto_r05_import.py"),
         "r01_importer": Path(get("AUTO_R01_SCRIPT") or AGENT_DIR.parent / "auto-r01" / "auto_r01_import.py"),
+        "r16_importer": Path(get("AUTO_R16_SCRIPT") or AGENT_DIR.parent / "auto-r16" / "auto_r16_import.py"),
         "promaxx_folder": Path(get("PROMAXX_CSV_FOLDER") or Path.home() / "Desktop" / "run-upload-stock"),
         "out_dir": Path(get("STOCK_AGENT_OUT") or AGENT_DIR / "out"),
         "r05_copy_folder": get("R05_COPY_FOLDER").strip(),
@@ -198,7 +204,7 @@ def export_r05(cfg):
     return target, len(rows)
 
 
-# ── บอทนำเข้าเดิม (auto-r05 · auto-r01) ──────────────────────────────────────
+# ── บอทนำเข้าเดิม (auto-r05 · auto-r01 · auto-r16) ───────────────────────────
 
 def load_importer(path, name="auto-r05", required=("parse_file", "serialize_r05"), setting="AUTO_R05_SCRIPT"):
     if not path.is_file():
@@ -219,8 +225,8 @@ def highlights(output, limit=4):
     return [x for x in lines if x.startswith(("❌", "✅", "⚠️")) or "เนื้อหา" in x][-limit:]
 
 
-def run_importer(cfg, dry_run, script=None, name="auto-r05", extra=()):
-    command = [sys.executable, str(script or cfg["importer"]), "--folder", str(cfg["out_dir"]), *extra]
+def run_importer(cfg, dry_run, script=None, name="auto-r05", extra=(), folder=None):
+    command = [sys.executable, str(script or cfg["importer"]), "--folder", str(folder or cfg["out_dir"]), *extra]
     if dry_run:
         command.append("--dry-run")
     environ = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
@@ -572,6 +578,195 @@ def compare_r01(cfg):
     return code
 
 
+# ── R16 สาขายา (ไฟล์ให้ auto-r16) ────────────────────────────────────────────
+# agent เขียนไฟล์แทนบอท export เท่านั้น: การหักยอด/ใบรับ/Confirm ยังอยู่ใน auto-r16 เดิมที่ Task รันตอน 21:10
+
+R16_104_CSV, R16_103_CSV, R4166_CSV = "R16104.CSV", "R16103.CSV", "R04.166.CSV"
+R16_DIR, R16_COMPARE_DIR = "r16", "r16-compare"
+R16_BOT_FILES = (("R16104", "FILE_GLOB", R16_104_CSV), ("R16103", "FILE_GLOB_103", R16_103_CSV),
+                 ("R04.166", "FILE_GLOB_4166", R4166_CSV))
+R16_REQUIRED = ("find_latest_file", "FILE_GLOB", "FILE_GLOB_103", "FILE_GLOB_4166", "STABLE_SECONDS", "BRANCHES",
+                "read_rows", "header_problems", "receipt_header_problems", "pending_header_problems",
+                "tran_date_col", "stock_main_col", "normalize_tran_date", "parse_tran_date",
+                "COL_WAREHOUSE", "COL_TRANNO", "COL_CANCEL", "COL_BRANCH", "COL_BARCODE", "COL_QTY", "COL_SKU",
+                "COL_NAME", "PENDING_COL_TRANNO")
+R16_ROW_COLUMNS = ("SYSWAREHOUSEID", "TRANDATE", "TRANNO", "FCANCEL", "SYSBRANCHID", "SCANCODE", "BASEQUANTITY",
+                   "ITEMID", "FSTOCKMAIN", "NAME")   # คอลัมน์ที่ query ต้องคืน (ที่เหลือของไฟล์เว้นว่าง)
+R04166_COLUMNS = ("SYSBRANCHID", "TRANNO", "SYSWAREHOUSEID", "TRANDATE", "FCANCEL", "NAME")
+R16_FALLBACK = ("สำรอง: ก่อนเที่ยงคืนรัน auto-r16 ด้วยมือโดยไม่ใส่ --folder (flag อื่นเหมือน Task AutoR16Import) "
+                "จะอ่านไฟล์ของบอท BOT16104/BOT16103 ถ้ายังเปิดอยู่")
+
+
+def load_r16_importer(cfg):
+    return load_importer(cfg["r16_importer"], "auto-r16", R16_REQUIRED, "AUTO_R16_SCRIPT")
+
+
+def _flag(value):
+    """รหัสและธง (SYSBRANCHID · SYSWAREHOUSEID · FCANCEL · FSTOCKMAIN) เป็นเลขจำนวนเต็มแบบที่ ProMaxx export
+    ⛔ คอลัมน์ bit ต้องเป็น 1/0 ไม่ใช่ True/False: auto-r16 เช็คบิลยกเลิกด้วย == "1" """
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, (int, float, Decimal)) and value == int(value):
+        return str(int(value))
+    return _cell(value).strip()
+
+
+def _tran_date(value):
+    return value.strftime("%d/%m/%Y %H:%M:%S") if isinstance(value, datetime) else _cell(value)
+
+
+R16_FORMATS = {"TRANDATE": _tran_date, "SYSBRANCHID": _flag, "SYSWAREHOUSEID": _flag, "FCANCEL": _flag,
+               "FSTOCKMAIN": _flag}
+
+
+def report_rows(headers, required, columns, rows):
+    """ผล query → แถวตามหัวคอลัมน์ของไฟล์ ProMaxx · คอลัมน์ที่ agent ไม่ดึง = ว่าง"""
+    index = {c.upper(): i for i, c in enumerate(columns)}
+    missing = [name for name in required if name not in index]
+    if missing:
+        raise AgentError(EXIT_GUARD, f"query ไม่ได้คืนคอลัมน์ {', '.join(missing)} จึงไม่เขียนไฟล์")
+    return [[R16_FORMATS.get(h, _cell)(row[index[h]]) if h in index else "" for h in headers] for row in rows]
+
+
+def export_r16(cfg, importer, folder, approvals_since=None):
+    """ดึง R16104 · R16103 · R04.166 ของวันนี้เขียนลง folder คืน ({ชื่อไฟล์: แถว}, ใบที่อนุมัติ)
+
+    approvals_since = ดึงใบที่อนุมัติตั้งแต่เวลานั้นด้วย (ใช้ตอน --compare อธิบายความต่าง)
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in (R16_104_CSV, R16_103_CSV, R4166_CSV):
+        for old in (folder / name, (folder / name).with_name(Path(name).stem + ".part.CSV")):
+            if old.exists():
+                old.unlink()   # ถ้ารอบนี้ล้ม ต้องไม่เหลือไฟล์รอบก่อนให้ auto-r16 หยิบไปใช้
+    require_db_config(cfg)
+    today = now_bkk().date()
+    branches = [b["sysbranchid"] for b in importer.BRANCHES.values()]
+    connection = db.connect(cfg)
+    try:
+        # ⛔ ดึงรายการรออนุมัติก่อนเอกสารรับเสมอ: ถ้ามีใบถูกอนุมัติระหว่างสอง query จะได้ใบใหม่ (บวกสต็อกแล้ว) ใน R16.103
+        #    ถ้าสลับกัน จะได้ใบรออนุมัติ (ไม่บวกสต็อก) ที่ไม่อยู่ในรายการรออนุมัติแล้ว auto-r16 จะข้ามใบรับนั้น
+        pending = db.select(connection, r04166_sql(today))
+        receipts = db.select(connection, r16_rows_sql("I", today, branches))
+        sales = db.select(connection, r16_rows_sql("O", today, branches))
+        approvals = db.select(connection, r16_approvals_sql(approvals_since))[1] if approvals_since else []
+    finally:
+        connection.close()
+    if not sales[1]:
+        raise AgentError(EXIT_GUARD, f"ไม่มีเอกสารจ่ายของวันนี้ ({today:%d/%m/%Y}) ของ 3 สาขาเลย จึงไม่เขียนไฟล์ · "
+                         "ตรวจฐานข้อมูลและวันที่ของเครื่อง")
+    files = {R16_104_CSV: (R16_ROW_HEADERS, report_rows(R16_ROW_HEADERS, R16_ROW_COLUMNS, *sales)),
+             R16_103_CSV: (R16_ROW_HEADERS, report_rows(R16_ROW_HEADERS, R16_ROW_COLUMNS, *receipts)),
+             R4166_CSV: (R04166_HEADERS, report_rows(R04166_HEADERS, R04166_COLUMNS, *pending))}
+    for name, (headers, rows) in files.items():
+        write_csv(folder / name, headers, rows)
+    problems = (importer.header_problems(importer.read_rows(folder / R16_104_CSV))
+                + importer.receipt_header_problems(importer.read_rows(folder / R16_103_CSV))
+                + importer.pending_header_problems(importer.read_rows(folder / R4166_CSV)))
+    if problems:
+        for name in files:
+            (folder / name).unlink()
+        raise AgentError(EXIT_GUARD, "ไฟล์ที่เขียนไม่ผ่านด่านหัวคอลัมน์ของ auto-r16 (ลบทิ้งแล้ว): " + " · ".join(problems))
+    log(f"ดึง R16 จาก MSSQL ได้ R16.104 {len(sales[1]):,} · R16.103 {len(receipts[1]):,} · R04.166 {len(pending[1]):,} แถว "
+        f"เขียนที่ {folder}")
+    return {name: rows for name, (_, rows) in files.items()}, approvals
+
+
+def r16_summary(importer, files):
+    """สรุปจำนวนต่อสาขาจากแถวที่เขียนลงไฟล์ (สาขาไหนไม่มีเอกสารจ่าย auto-r16 จะข้ามสาขานั้น)"""
+    names = {v["sysbranchid"]: k for k, v in importer.BRANCHES.items()}
+    branch, stock = R16_ROW_HEADERS.index("SYSBRANCHID"), R16_ROW_HEADERS.index("FSTOCKMAIN")
+
+    def per_branch(values):
+        count = Counter(names.get(v, v) for v in values)
+        return " · ".join(f"{b} {count[b]}" for b in importer.BRANCHES)
+
+    pending = {(r[R04166_HEADERS.index("SYSBRANCHID")], r[R04166_HEADERS.index("TRANNO")]) for r in files[R4166_CSV]}
+    others = sum(1 for b, _ in pending if b not in names)
+    return [f"R16.104 (จ่าย) {len(files[R16_104_CSV]):,} แถว: {per_branch(r[branch] for r in files[R16_104_CSV])}",
+            f"R16.103 (รับ) {len(files[R16_103_CSV]):,} แถว · บวกสต็อกแล้ว: "
+            f"{per_branch(r[branch] for r in files[R16_103_CSV] if r[stock] == '1')}",
+            f"R04.166 (รออนุมัติ) {len(pending)} ใบ: {per_branch(b for b, _ in pending)}"
+            + (f" · สาขาอื่น {others}" if others else "")]
+
+
+def job_r16(cfg):
+    importer = load_r16_importer(cfg)   # ตรวจว่ามีบอทก่อนดึงข้อมูล
+    folder = cfg["out_dir"] / R16_DIR
+    files, _ = export_r16(cfg, importer, folder)
+    lines = r16_summary(importer, files)
+    for line in lines:
+        log(line)
+    send_notice(cfg, "\n".join([f"✅ Stock agent · R16 จาก MSSQL · {host()}", *lines, f"ไฟล์ให้ auto-r16: {folder}"]))
+    return EXIT_OK
+
+
+def find_bot_r16_files(cfg, importer):
+    """ไฟล์ล่าสุดที่บอท export {ชื่อ: (path, เวลาแก้ไขแบบเวลาไทยไม่มี timezone)} · ต้องเป็นของวันนี้และนิ่งแล้ว"""
+    now = now_bkk()
+    found, problems = {}, []
+    for label, pattern, _ in R16_BOT_FILES:
+        path = importer.find_latest_file(str(cfg["promaxx_folder"]), getattr(importer, pattern))
+        if path is None:
+            problems.append(f"ไม่พบ {label}")
+            continue
+        path = Path(path)
+        mtime = datetime.fromtimestamp(path.stat().st_mtime, BANGKOK)
+        if mtime.date() != now.date():
+            problems.append(f"{path.name} ไม่ใช่ของวันนี้ (แก้ล่าสุด {mtime:%d/%m %H:%M})")
+        elif (now - mtime).total_seconds() < importer.STABLE_SECONDS:
+            problems.append(f"{path.name} เพิ่งถูกแก้ อาจกำลังเขียน รันใหม่อีกครั้ง")
+        found[label] = (path, mtime.replace(tzinfo=None))
+    if problems:
+        raise AgentError(EXIT_GUARD, f"ไฟล์ของบอทใน {cfg['promaxx_folder']} ยังเทียบไม่ได้: " + " · ".join(problems))
+    return found
+
+
+def wait_until_stable(paths, seconds):
+    """รอจนไฟล์ที่เพิ่งเขียนนิ่งพอตามด่านของ auto-r16 (ไม่ลดด่านและไม่ใช้ --force)"""
+    age = datetime.now().timestamp() - max(p.stat().st_mtime for p in paths)
+    if age < seconds + 1:
+        log(f"รอ {seconds + 1 - age:.0f} วินาทีให้ไฟล์นิ่งก่อนให้ auto-r16 ตรวจ")
+        sleep(seconds + 1 - age)
+
+
+def compare_r16(cfg):
+    """เทียบกับไฟล์ที่บอท export คืนนี้ แล้วซ้อม auto-r16 กับไฟล์ของ agent (ไม่เขียน Firestore)"""
+    importer = load_r16_importer(cfg)
+    bot = find_bot_r16_files(cfg, importer)
+    for label, check_headers in (("R16104", importer.header_problems), ("R16103", importer.receipt_header_problems),
+                                 ("R04.166", importer.pending_header_problems)):
+        problems = check_headers(importer.read_rows(bot[label][0]))
+        if problems:
+            raise AgentError(EXIT_GUARD, f"หัวคอลัมน์ของ {bot[label][0].name} ผิด: " + " · ".join(problems))
+    folder = cfg["out_dir"] / R16_COMPARE_DIR
+    since = min(mtime for _, mtime in bot.values()) - r16_compare.MARGIN
+    files, approvals = export_r16(cfg, importer, folder, approvals_since=since)
+    approved_at = {(_flag(branch), str(number).strip().upper()): at
+                   for branch, number, at in approvals if number is not None and at is not None}
+    sql = {label: importer.read_rows(folder / name) for label, _, name in R16_BOT_FILES}
+    real = {label: importer.read_rows(path) for label, (path, _) in bot.items()}
+    after = {label: mtime - r16_compare.MARGIN for label, (_, mtime) in bot.items()}
+    results = {label: r16_compare.compare_movements(importer, sql[label], real[label], after[label], approved_at)
+               for label in ("R16104", "R16103")}
+    results["R04.166"] = r16_compare.compare_pending(importer, sql["R04.166"], real["R04.166"], after["R04.166"],
+                                                     results["R16103"])
+    report = folder / f"compare-r16-{datetime.now():%Y%m%d-%H%M%S}.txt"
+    report.write_text(r16_compare.report_text(results, bot) + "\n", encoding="utf-8-sig")
+    wait_until_stable([folder / name for _, _, name in R16_BOT_FILES], importer.STABLE_SECONDS)
+    code, notes = run_importer(cfg, True, cfg["r16_importer"], "auto-r16", folder=folder,
+                               extra=("--r103", "--r103-branch", ",".join(importer.BRANCHES)))
+    attention = bool(code or any(r16_compare.needs_attention(r) for r in results.values()))
+    lines = [f"{'⚠️' if attention else '✅'} Stock agent · เทียบ R16 · {host()}",
+             r16_compare.summary_line("R16.104 (จ่าย)", results["R16104"], "แถว"),
+             r16_compare.summary_line("R16.103 (รับ)", results["R16103"], "แถว"),
+             r16_compare.summary_line("R04.166 (รออนุมัติ)", results["R04.166"], "ใบ"),
+             "ในไฟล์จาก MSSQL:", *r16_summary(importer, files),
+             f"รายละเอียด: {report}",
+             "ด่านของ auto-r16 (ซ้อม ไม่เขียน): " + ("ผ่าน" if code == 0 else f"ไม่ผ่าน (exit {code})")]
+    send_notice(cfg, "\n".join(lines + (notes if code else [])))
+    return code
+
+
 # ── ตรวจการตั้งค่า ───────────────────────────────────────────────────────────
 
 def check(cfg):
@@ -602,6 +797,11 @@ def check(cfg):
         ok(f"บอท auto-r01: {cfg['r01_importer']}")
     except AgentError as e:
         fail(e.code, str(e))
+    try:
+        load_r16_importer(cfg)
+        ok(f"บอท auto-r16: {cfg['r16_importer']}")
+    except AgentError as e:
+        log(f"⚠️ auto-r16 (ใช้เฉพาะคำสั่ง r16): {e}")
     telegram_problem = notify.config_problem(cfg["telegram_token"], cfg["telegram_chat"])
     log(f"⚠️ Telegram: {telegram_problem}" if telegram_problem else "✅ ตั้งค่า Telegram แล้ว (ทดสอบด้วย notify-test)")
     if cfg["r05_copy_folder"]:
@@ -630,8 +830,8 @@ def check(cfg):
         ok(f"ล็อกอินเป็น {login} ฐานข้อมูล {database}")
         if is_sysadmin == 1 or is_owner == 1:
             fail(EXIT_CONFIG, "บัญชีนี้เป็น sysadmin/db_owner ต้องใช้บัญชีอ่านอย่างเดียว (create_stock_readonly.sql)")
-        probes = [(t, "1 AS ok") for t in dict.fromkeys(R05106_TABLES + R01102_TABLES)]
-        probes += [(t, ", ".join(columns)) for t, columns in R01102_COLUMNS.items()]
+        probes = [(t, "1 AS ok") for t in dict.fromkeys(R05106_TABLES + R01102_TABLES + R16_TABLES)]
+        probes += [(t, ", ".join(columns)) for t, columns in column_grants().items()]
         for table, columns in probes:
             perms_sql = "SELECT " + ", ".join(_PERM.format(table=table, action=a) for a in ("INSERT", "UPDATE", "DELETE"))
             try:
@@ -672,6 +872,8 @@ def main(argv=None):
     mode.add_argument("--compare", action="store_true", help="เทียบกับ R01 ที่บอทเดิมเขียนขึ้น Firestore ไม่เขียน")
     mode.add_argument("--dry-run", action="store_true", help="ให้ auto-r01 ตรวจด่าน ไม่เขียน")
     mode.add_argument("--late", action="store_true", help="เขียนแม้เลย 08:00 (IT ตัดสินใจเองเท่านั้น)")
+    r16 = commands.add_parser("r16", help="R16 สาขายา (ไฟล์ให้ auto-r16)")
+    r16.add_argument("--compare", action="store_true", help="เทียบกับไฟล์ของบอทแล้วซ้อม auto-r16 ไม่เขียน")
     commands.add_parser("notify-test", help="ส่งข้อความทดสอบเข้า Telegram")
     args = parser.parse_args(argv)
 
@@ -684,6 +886,8 @@ def main(argv=None):
             return notify_test(cfg)
         if args.command == "r01":
             return compare_r01(cfg) if args.compare else job_r01(cfg, args.dry_run, args.late)
+        if args.command == "r16":
+            return compare_r16(cfg) if args.compare else job_r16(cfg)
         if args.compare:
             return compare_r05(cfg)
         return job_r05(cfg, args.dry_run)
@@ -695,12 +899,12 @@ def main(argv=None):
         traceback.print_exc()
         code, message = EXIT_ERROR, f"ผิดพลาดที่ไม่คาดคิด: {type(e).__name__} (ดู log)"
     log(f"❌ {message}")
-    if args.command in ("r05", "r01"):
+    if args.command in ("r05", "r01", "r16"):
         report = args.command.upper()
         if args.compare:
             send_notice(cfg, f"❌ Stock agent · เทียบ {report} ไม่ได้ (exit {code}) · {host()}\n{message}")
-        elif not args.dry_run:
-            fallback = R01_FALLBACK if args.command == "r01" else FALLBACK
+        elif not getattr(args, "dry_run", False):
+            fallback = {"r05": FALLBACK, "r01": R01_FALLBACK, "r16": R16_FALLBACK}[args.command]
             send_notice(cfg, f"❌ Stock agent · {report} ล้ม (exit {code}) · {host()}\n{message}\n{fallback}")
     return code
 

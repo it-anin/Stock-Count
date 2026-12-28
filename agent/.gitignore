@@ -4,6 +4,8 @@
 out/
 stock_agent.log
 stock_agent_r01.log
+stock_agent_r16.log
 stock_agent.log.1
 stock_agent_r01.log.1
+stock_agent_r16.log.1
 __pycache__/

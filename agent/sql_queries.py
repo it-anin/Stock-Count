@@ -4,6 +4,8 @@
 เมื่อ ProMaxx อัปเดตรายงาน: คัดลอกข้อความระหว่าง <fsql> กับ </fsql> ในไฟล์ .REP ใหม่มาวางแทนทั้งก้อน
 (บรรทัด // และ <filter> ไม่ต้องลบเอง prepare_report_sql() ตัดให้) แล้วรันเทส tests/specs/logic/stock-agent.spec.js
 """
+from datetime import timedelta
+
 from mssql_readonly import prepare_report_sql
 
 # R05.106 รายงานรายละเอียดบาร์โค้ดเพิ่มเติม (datawindow d_05106_k25681016)
@@ -351,3 +353,232 @@ WHERE ( H.SYSVOUCHERID = V.SYSVOUCHERID ) AND
 def r01_moves_sql(since):
     """since = datetime ตามเวลาของฐานข้อมูล (เวลาไทย) · สร้างจากค่าของ agent เอง ไม่รับข้อความจากภายนอก"""
     return R01102_MOVES_SQL.format(since=since.strftime("%Y-%m-%dT%H:%M:%S")).strip()
+
+
+# ── R16 ของสาขายา (ไฟล์ที่บอท auto-r16 อ่าน) ─────────────────────────────────
+# เดิมบอท BOT16104 / BOT16103 คลิก ProMaxx export 3 ไฟล์ ได้แก่ R16104.CSV · R16103.CSV · R04.166.CSV
+# agent สร้างไฟล์หน้าตาเดียวกัน (หัวคอลัมน์ครบและเรียงตามเดิม) แต่เติมค่าเฉพาะคอลัมน์ที่ auto-r16 อ่าน
+# ⛔ ห้ามดึงคอลัมน์ที่เป็นชื่อลูกค้า ยอดเงิน หรือราคา (ไฟล์ของบอทมีครบ แต่ auto-r16 ไม่ใช้)
+
+# หัวคอลัมน์ของ R16.104 และ R16.103 (auto-r16 อ่านส่วนใหญ่ตามตำแหน่ง · ITEMNAME ซ้ำสองช่องตามของจริง)
+R16_ROW_HEADERS = (
+    "SYSWAREHOUSEID", "TRANDATE", "TRANNO", "REFERENCENO1", "SYSVOUCHERID", "SYSSALEID", "TOTAL", "TOTALVAT",
+    "GRANDTOTAL", "FCANCEL", "TAXRATE", "SYSPERSONID", "SYSBRANCHID", "FPROCESS", "SCANCODE", "ITEMNAME",
+    "SYSUNITID", "BASEQUANTITY", "QUANTITY", "SYSITEMID", "PRICE", "AMOUNT", "DETAILNO", "ITEMID", "ITEMNAME",
+    "TOTALTRADDISCHAVEVAT", "TOTALTRADDISCNONEVAT", "FSTOCKMAIN", "FMLDISCOUNTITEM", "FMLDISCOUNTROW",
+    "DISCOUNTPROMOTION", "NAME", "EMPID", "CF_UNITNAME", "CF_COMPANY", "FNAME", "CF_TRANEXTRAINFO_PRENAME",
+    "CF_TRANEXTRAINFO_FNAME", "CF_TRANEXTRAINFO_LNAME", "CF_TRANDATE")
+R04166_HEADERS = (
+    "CF_TRANDATE", "SYSBRANCHID", "TRANNO", "SYSSALEID", "SYSPERSONID", "SYSWAREHOUSEID", "TRANDATE", "TOTAL",
+    "TOTALVAT", "GRANDTOTAL", "FCANCEL", "COMMENTS", "NAME", "PERSONID", "FNAME", "LNAME", "EMPID",
+    "CF_COMPANY_NAME", "CF_PRENAME")
+
+# รายงานของ ProMaxx (คัดจากไฟล์ .REP) เก็บไว้เทียบเงื่อนไขกับ query ของ agent เท่านั้น ไม่ได้รัน
+# เมื่อ ProMaxx อัปเดตรายงาน: วางแทนทั้งก้อน แล้วรันเทส stock-agent-r16 (เงื่อนไขที่ไม่ตรงจะทำให้เทสล้ม)
+# R16.103 เหมือน R16.104 ทุกบรรทัด ต่างแค่ VOUCHERINOUT = 'I'
+R16104_REPORT_SQL = """
+SELECT
+TRANS.SYSWAREHOUSEID,
+TRANS.TRANDATE,
+		TRANS.TRANNO,
+		TRANS.REFERENCENO1,
+		TRANS.SYSVOUCHERID,
+		TRANS.SYSSALEID,
+		TRANS.TOTAL,
+		TRANS.TOTALVAT,
+		TRANS.GRANDTOTAL,
+		TRANS.FCANCEL,
+		TRANS.TAXRATE,
+		TRANS.SYSPERSONID,
+		TRANS.SYSBRANCHID,
+		TRANDETAILITEM.FPROCESS,
+		TRANDETAILITEM.SCANCODE,
+		TRANDETAILITEM.ITEMNAME,
+		TRANDETAILITEM.SYSUNITID,
+		TRANDETAILITEM.BASEQUANTITY,
+		TRANDETAILITEM.QUANTITY,
+		TRANDETAILITEM.SYSITEMID,
+		TRANDETAILITEM.PRICE,
+		/*TRANDETAILITEM.DISCOUNTITEM,
+        TRANDETAILITEM.DISCOUNTROW,*/
+		TRANDETAILITEM.AMOUNT,
+		TRANDETAILITEM.DETAILNO,
+		ITEMS.ITEMID,
+		ITEMS.ITEMNAME,
+		TRANS.TOTALTRADDISCHAVEVAT,
+		TRANS.TOTALTRADDISCNONEVAT,
+		VOUCHER.FSTOCKMAIN,
+		TRANDETAILITEM.FMLDISCOUNTITEM,
+         TRANDETAILITEM.FMLDISCOUNTROW,
+         TRANDETAILITEM.DISCOUNTPROMOTION,
+		BRANCH.name,
+		EMPLOYEE.empid,
+		( SELECT UNITNAME.UNITNAME
+			FROM UNITNAME
+			WHERE UNITNAME.SYSUNITID = TRANDETAILITEM.SYSUNITID
+		) CF_UNITNAME,
+		( select company.name
+			from company
+		) cf_company,
+		PERSON.FNAME,
+			( SELECT   case PRENAME.PRENAME when  '-- -- --' then '' else PRENAME.PRENAME end
+				FROM    PRENAME ,TRANEXTRAINFO
+				WHERE    TRANEXTRAINFO.SYSPRENAME = PRENAME.SYSPRENAME
+				and TRANEXTRAINFO.SYSTRANNO = TRANS.SYSTRANNO
+			) as CF_TRANEXTRAINFO_PRENAME,
+		(   SELECT TRANEXTRAINFO.FNAME
+		FROM TRANEXTRAINFO
+			WHERE TRANEXTRAINFO.SYSTRANNO = TRANS.SYSTRANNO
+		) AS CF_TRANEXTRAINFO_FNAME,
+		(   SELECT TRANEXTRAINFO.LNAME
+		FROM TRANEXTRAINFO
+			WHERE TRANEXTRAINFO.SYSTRANNO = TRANS.SYSTRANNO
+		) AS CF_TRANEXTRAINFO_LNAME,
+					'' AS cf_trandate
+ FROM
+        TRANS
+		LEFT OUTER JOIN TRANDETAILITEM ON TRANDETAILITEM.SYSTRANNO = TRANS.SYSTRANNO
+		LEFT OUTER JOIN VOUCHER ON  VOUCHER.SYSVOUCHERID = TRANS.SYSVOUCHERID
+		LEFT OUTER JOIN EMPLOYEE ON  EMPLOYEE.SYSEMPID = TRANS.SYSSALEID
+		LEFT OUTER JOIN BRANCH ON  BRANCH.SYSBRANCHID = TRANS.SYSBRANCHID
+		LEFT OUTER JOIN PERSON ON  PERSON.SYSPERSONID = TRANS.SYSPERSONID
+		LEFT OUTER JOIN ITEMS ON  ITEMS.SYSITEMID = TRANDETAILITEM.SYSITEMID
+WHERE 	( VOUCHER.VOUCHERINOUT = 'O' )
+AND TRANS.FTaxInvoiceReplacement = 0
+AND TRANS.FVoidTaxInvoice = 0
+AND ITEMS.FShowOnReport = 1
+"""
+R04166_REPORT_SQL = """
+SELECT
+				'' AS cf_trandate,
+				TRANS.SYSBRANCHID,
+				TRANS.TRANNO,
+				TRANS.SYSSALEID,
+				TRANS.SYSPERSONID,
+				TRANS.SYSWAREHOUSEID,
+				TRANS.TRANDATE,
+				TRANS.TOTAL,
+				TRANS.TOTALVAT,
+				TRANS.GRANDTOTAL,
+				TRANS.FCANCEL,
+				TRANS.COMMENTS,
+				BRANCH.NAME,
+				PERSON.PERSONID ,
+				PERSON.FNAME,
+				PERSON.LNAME,
+				EMPLOYEE.EMPID,
+			 ( SELECT COMPANY.NAME
+				FROM COMPANY
+				) AS CF_COMPANY_NAME ,
+				( SELECT   case PRENAME.PRENAME when  '-- -- --' then '' else PRENAME.PRENAME end
+					FROM PRENAME
+					WHERE PRENAME.SYSPRENAME = PERSON.SYSPRENAME
+				) AS CF_PRENAME
+    FROM TRANS  ,VOUCHER,BRANCH , PERSON , EMPLOYEE
+   WHERE TRANS.SYSVOUCHERID = VOUCHER.SYSVOUCHERID AND
+			TRANS.SYSBRANCHID = BRANCH.SYSBRANCHID AND
+			VOUCHER.VOUCHERINOUT = 'I' AND
+			PERSON.SYSPERSONID = TRANS.SYSPERSONID AND
+		     EMPLOYEE.SYSEMPID = TRANS.SYSSALEID AND
+			TRANS.FAPPROVE =0 AND
+			TRANS.FCANCEL = 0
+"""
+
+# query ที่รันจริง: JOIN และเงื่อนไขเดียวกับรายงาน + กรองวัน (หน้าต่างรายงานเป็นคนใส่) + 3 สาขาที่บอท export
+# (LEFT JOIN ของ EMPLOYEE/PERSON ใช้แค่แสดงชื่อ จึงไม่ต้อง JOIN · TRANDATE ถูก CAST เพราะ driver บางรุ่นอ่าน datetime2 เป็นข้อความ)
+R16_ROWS_SQL = """
+SELECT TRANS.SYSWAREHOUSEID AS SYSWAREHOUSEID,
+       CAST(TRANS.TRANDATE AS datetime) AS TRANDATE,
+       TRANS.TRANNO AS TRANNO,
+       TRANS.FCANCEL AS FCANCEL,
+       TRANS.SYSBRANCHID AS SYSBRANCHID,
+       TRANDETAILITEM.SCANCODE AS SCANCODE,
+       TRANDETAILITEM.BASEQUANTITY AS BASEQUANTITY,
+       ITEMS.ITEMID AS ITEMID,
+       VOUCHER.FSTOCKMAIN AS FSTOCKMAIN,
+       BRANCH.NAME AS NAME
+FROM TRANS
+     LEFT OUTER JOIN TRANDETAILITEM ON TRANDETAILITEM.SYSTRANNO = TRANS.SYSTRANNO
+     LEFT OUTER JOIN VOUCHER ON VOUCHER.SYSVOUCHERID = TRANS.SYSVOUCHERID
+     LEFT OUTER JOIN BRANCH ON BRANCH.SYSBRANCHID = TRANS.SYSBRANCHID
+     LEFT OUTER JOIN ITEMS ON ITEMS.SYSITEMID = TRANDETAILITEM.SYSITEMID
+WHERE ( VOUCHER.VOUCHERINOUT = '{inout}' )
+  AND TRANS.FTaxInvoiceReplacement = 0
+  AND TRANS.FVoidTaxInvoice = 0
+  AND ITEMS.FShowOnReport = 1
+  AND TRANS.SYSBRANCHID IN ({branches})
+  AND TRANS.TRANDATE >= CONVERT(datetime, '{day}T00:00:00', 126)
+  AND TRANS.TRANDATE < CONVERT(datetime, '{next_day}T00:00:00', 126)
+"""
+
+# เอกสารรับที่รออนุมัติ ทุกสาขา (แบบเดียวกับบอท) · PERSON/EMPLOYEE ต้อง JOIN เหมือนรายงาน (ใช้กรองแถว ดึงแค่ ID)
+R04166_ROWS_SQL = """
+SELECT TRANS.SYSBRANCHID AS SYSBRANCHID,
+       TRANS.TRANNO AS TRANNO,
+       TRANS.SYSWAREHOUSEID AS SYSWAREHOUSEID,
+       CAST(TRANS.TRANDATE AS datetime) AS TRANDATE,
+       TRANS.FCANCEL AS FCANCEL,
+       BRANCH.NAME AS NAME
+FROM TRANS, VOUCHER, BRANCH, PERSON, EMPLOYEE
+WHERE TRANS.SYSVOUCHERID = VOUCHER.SYSVOUCHERID AND
+      TRANS.SYSBRANCHID = BRANCH.SYSBRANCHID AND
+      VOUCHER.VOUCHERINOUT = 'I' AND
+      PERSON.SYSPERSONID = TRANS.SYSPERSONID AND
+      EMPLOYEE.SYSEMPID = TRANS.SYSSALEID AND
+      TRANS.FAPPROVE = 0 AND
+      TRANS.FCANCEL = 0 AND
+      TRANS.TRANDATE >= CONVERT(datetime, '{day}T00:00:00', 126) AND
+      TRANS.TRANDATE < CONVERT(datetime, '{next_day}T00:00:00', 126)
+"""
+
+# ใบที่อนุมัติตั้งแต่เวลาที่กำหนด ใช้ตอน r16 --compare อธิบายความต่าง (อนุมัติแล้ว ProMaxx ลบใบรออนุมัติ ออกใบใหม่)
+R16_APPROVALS_SQL = """
+SELECT H.SYSBRANCHID AS SYSBRANCHID, H.TRANNO AS TRANNO, CAST(H.DATEAPPROVE AS datetime) AS DATEAPPROVE
+FROM TRANS H
+WHERE H.DATEAPPROVE >= CONVERT(datetime, '{since}', 126)
+"""
+
+
+def _day_range(day):
+    return day.strftime("%Y-%m-%d"), (day + timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def r16_rows_sql(inout, day, branches):
+    """inout 'O' = R16.104 (เอกสารจ่าย) · 'I' = R16.103 (เอกสารรับ) · branches = SYSBRANCHID (ตัวเลข)"""
+    if inout not in ("O", "I"):
+        raise ValueError(f"VOUCHERINOUT ไม่ถูกต้อง: {inout!r}")
+    first, after = _day_range(day)
+    return R16_ROWS_SQL.format(inout=inout, day=first, next_day=after,
+                               branches=", ".join(str(int(b)) for b in branches)).strip()
+
+
+def r04166_sql(day):
+    first, after = _day_range(day)
+    return R04166_ROWS_SQL.format(day=first, next_day=after).strip()
+
+
+def r16_approvals_sql(since):
+    return R16_APPROVALS_SQL.format(since=since.strftime("%Y-%m-%dT%H:%M:%S")).strip()
+
+
+# ตารางที่ต้อง GRANT SELECT ทั้งตาราง (สองตารางนี้ได้สิทธิ์จากรายงานอื่นอยู่แล้ว)
+R16_TABLES = ("ITEMS", "BRANCH")
+
+# สิทธิ์ระดับคอลัมน์ที่ R16 ใช้ · PERSON/EMPLOYEE ให้แค่คอลัมน์ ID (อ่านชื่อลูกค้า/พนักงานไม่ได้)
+R16_COLUMNS = {
+    "TRANS": ("SYSTRANNO", "TRANNO", "TRANDATE", "SYSVOUCHERID", "SYSBRANCHID", "SYSWAREHOUSEID", "FCANCEL",
+              "FAPPROVE", "FTaxInvoiceReplacement", "FVoidTaxInvoice", "DATEAPPROVE", "SYSPERSONID", "SYSSALEID"),
+    "TRANDETAILITEM": ("SYSTRANNO", "SYSITEMID", "SCANCODE", "BASEQUANTITY"),
+    "VOUCHER": ("SYSVOUCHERID", "FSTOCKMAIN", "VOUCHERINOUT"),
+    "PERSON": ("SYSPERSONID",),
+    "EMPLOYEE": ("SYSEMPID",),
+}
+
+
+def column_grants():
+    """สิทธิ์ระดับคอลัมน์รวมทุกรายงาน ต้องตรงกับ create_stock_readonly.sql (เทสตรวจ) และคำสั่ง check"""
+    merged = {}
+    for source in (R01102_COLUMNS, R16_COLUMNS):
+        for table, columns in source.items():
+            merged[table] = tuple(dict.fromkeys(merged.get(table, ()) + columns))
+    return merged
