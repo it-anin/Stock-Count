@@ -12824,14 +12824,14 @@ function _adjHistCheckNoteHtml(e,c){
   if(!c)return '';
   const box=(color,html)=>`<div style="margin:10px 2px 8px;font-size:0.74rem;line-height:1.6;color:${color};white-space:normal;">${html}</div>`;
   if(c.state==='uncovered')return box('var(--text3)','Report ที่แนบยังไม่ครอบเวลาที่ส่งออกใบนี้ — Export R02.102 ใหม่แล้วแนบอีกครั้ง');
-  if(c.state==='nodoc')return box('var(--yellow)','ไม่พบเลขที่ใบนี้ใน Report — เปิด ProMaxx ตรวจก่อน: ถ้าไม่เคยนำเข้าเลย กด ↩ คืนรายการ แล้ว Export ใหม่ · ถ้านำเข้าแล้ว เลขที่เอกสารที่กรอกไว้อาจผิด (อย่าส่งซ้ำ)');
+  if(c.state==='nodoc')return box('var(--yellow)','ไม่พบเลขที่ใบนี้ใน Report — ค้นเลขใบใน ProMaxx ก่อน: ยังไม่อนุมัติ → ตรวจแล้วกดอนุมัติ จากนั้นแนบ R02.102 ใหม่ (ห้ามส่งซ้ำ) · ไม่มีใบเลย → ↩ คืนรายการ แล้ว Export ใหม่ · อนุมัติแล้ว → ตรวจช่วงวันที่ของ Report และเลขที่ใบที่กรอกไว้ (อย่าส่งซ้ำ)');
   if(c.state==='wrongno')return box('var(--yellow)',`ใบเลขนี้ใน ProMaxx มีรายการตรงกันแค่ ${c.matched} จาก ${c.total} — อาจกรอกเลขที่เอกสารผิด จึงไม่ตัดสินรายบรรทัด`);
   if(!c.missing)return '';
   const n=_adjErpEsc(e.no),btn='padding:5px 12px;border-radius:7px;font-family:inherit;font-size:0.74rem;font-weight:700;cursor:pointer;';
   const buttons=_adjHistResendArm===e.no
     ?`<button type="button" data-no="${n}" onclick="event.stopPropagation();downloadAdjHistMissing(this.dataset.no)" style="${btn}border:none;background:var(--red);color:#fff;">ยืนยันดาวน์โหลด</button> <button type="button" data-no="${n}" onclick="event.stopPropagation();armAdjHistResend(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface);color:var(--text2);">ไม่</button>`
     :`<button type="button" data-no="${n}" onclick="event.stopPropagation();armAdjHistResend(this.dataset.no)" style="${btn}border:1px solid rgba(214,48,49,0.45);background:var(--surface);color:var(--red);">⬇️ ไฟล์เฉพาะที่ขาด (${c.missing})</button>`;
-  return box('var(--text2)',`${buttons}<div style="margin-top:5px;">เช็กใน ProMaxx ก่อนว่ายังไม่มีใครทำใบของรายการเหล่านี้ · นำเข้าครั้งเดียว · แล้วแนบ R02.102 ใหม่</div>`
+  return box('var(--text2)',`${buttons}<div style="margin-top:5px;">เช็กใน ProMaxx ก่อนว่ายังไม่มีใครทำใบของรายการเหล่านี้ · นำเข้าครั้งเดียว · <b>กดอนุมัติใน ProMaxx</b> แล้วจึงแนบ R02.102 ใหม่</div>`
     +(_adjHistResent.has(e.no)?'<div style="color:var(--red);font-weight:700;">ดาวน์โหลดไปแล้ว — ถ้านำเข้าแล้วอย่านำเข้าซ้ำ</div>':''));
 }
 // ช่อง "ใน ProMaxx" ของหนึ่งบรรทัด

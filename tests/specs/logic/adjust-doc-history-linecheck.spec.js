@@ -235,7 +235,12 @@ test('★ มีทั้งบรรทัดขาดและใบที่�
   expect(v.bar).toContain('❌ ไม่อยู่ใน ProMaxx 1 รายการ ใน 1 ใบ');
   expect(v.bar).toContain('❌ ไม่พบทั้งใบ 1 ใบ');
   await open(app.page, 'ORDSBY051');
-  expect((await detail(app.page)).note).toContain('ถ้าไม่เคยนำเข้าเลย กด ↩ คืนรายการ แล้ว Export ใหม่');
+  const note = (await detail(app.page)).note;
+  expect(note).toContain('ยังไม่อนุมัติ → ตรวจแล้วกดอนุมัติ');   // ใบรออนุมัติไม่ขึ้นใน R02.102 — ห้ามพาไปส่งซ้ำ
+  expect(note).toContain('ไม่มีใบเลย → ↩ คืนรายการ แล้ว Export ใหม่');
+  await open(app.page, 'ORDSBY051');   // ปิดใบแรกก่อน — detail() อ่านใบที่เปิดใบแรก
+  await open(app.page, 'ORDSBY055');
+  expect((await detail(app.page)).note).toContain('กดอนุมัติใน ProMaxx');
   await closeApp(app);
 });
 
