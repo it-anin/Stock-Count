@@ -138,3 +138,216 @@ R05106_SORT = ("CF_ITEMGROUPL1_ORDINARY", "CF_ITEMGROUPL2_ORDINARY", "CF_ITEMGRO
 
 # ตารางที่ query นี้อ่าน ใช้ตรวจสิทธิ์ในคำสั่ง check (ต้องตรงกับ create_stock_readonly.sql)
 R05106_TABLES = ("ITEMS", "ITEMBARCODE", "ITEMUNIT", "UNITNAME", "ITEMPRICELEVEL", "ITEMGROUPL1", "ITEMGROUPL2", "ITEMGROUPL3", "ITEMGROUPL4", "ITEMGROUPL5", "COMPANY")
+
+# R01.102 รายงานสินค้าคงเหลือตามคลังสินค้า (datawindow d_01102_classic_p22112018)
+# บอท auto-r01 อ่านคอลัมน์ตามตำแหน่ง: 3 CF_WNAME · 4 CF_ITEMID · 5 CF_ITEMNAME · 6 CF_QUANTITY · 15 CF_ITEMGROUPL1_GROUPNAME
+# <filter> "ถึงวันที่" ของรายงานถูกตัดออก = นับทุกเอกสารที่อนุมัติแล้ว (r01 --compare จะบอกถ้า ProMaxx กรองถึงวันนี้)
+R01102_REPORT_SQL = """
+SELECT WAREHOUSE.SYSBRANCHID,
+            WAREHOUSE.SYSWAREHOUSEID,
+    ( SELECT BRANCH.NAME
+        FROM BRANCH
+        WHERE BRANCH.SYSBRANCHID = WAREHOUSE.SYSBRANCHID
+    ) AS CF_BRANCHNAME,
+    WAREHOUSE.NAME  AS CF_WNAME,
+    ITEMS.ITEMID AS CF_ITEMID,
+    ITEMS.ITEMNAME AS CF_ITEMNAME,
+
+            (   SELECT SUM (D.BASEQUANTITY * V.FSTOCKMAIN)
+                FROM TRANS H,TRANDETAILITEM D, VOUCHER V
+                WHERE   ( H.SYSVOUCHERID = V.SYSVOUCHERID) AND
+                            ( H.SYSTRANNO = D.SYSTRANNO) AND
+                            ( H.FTaxInvoiceReplacement = 0 ) AND
+                            ( H.FVoidTaxInvoice = 0 ) AND
+                            ( V.FSTOCKMAIN <> 0) AND
+                            ( D.FPROCESS = 1) AND
+                            ( H.FCANCEL = 0 ) AND
+                            ( H.FAPPROVE = 1 ) and
+                            //( V.VOUCHERTYPE <> 'TW' ) AND
+                            ( D.SYSITEMID = ITEMS.SYSITEMID ) AND
+                            ( H.SYSBRANCHID = WAREHOUSE.SYSBRANCHID)    AND
+                            ( H.SYSWAREHOUSEID = WAREHOUSE.SYSWAREHOUSEID)
+                    <filter>and!<untildateexcol>H.TRANDATE!<PLANNO>1</PLANNO></filter>
+
+
+            )   AS CF_QUANTITY,
+            (   SELECT UNITNAME.UNITNAME
+                FROM ITEMUNIT,UNITNAME
+                WHERE  UNITNAME.SYSUNITID = ITEMUNIT.SYSUNITID
+                AND       ITEMUNIT.SYSITEMID = ITEMS.SYSITEMID
+                AND     ITEMUNIT.MULTIPLE =1
+            )    AS CF_UNITNAME,
+
+(CASE ITEMS.FONEPRICEALLBRANCH WHEN 1 THEN
+            (   SELECT IP.PRICE
+                FROM ITEMPRICELEVEL  IP
+                WHERE   ( IP.SYSITEMID = ITEMS.SYSITEMID ) AND
+                            ( IP.LEVELNO = 0 ) AND
+                            ( IP.SYSUNITID = (      SELECT max( IU.SYSUNITID  )
+                                                                            FROM ITEMUNIT  IU
+                                                                            WHERE   ( IU.SYSITEMID = ITEMS.SYSITEMID ) AND
+                                                                                        ( IU.MULTIPLE = 1 )
+                                                                        )
+                            )
+            )
+            WHEN 0 THEN
+            (   SELECT IPOB.PRICE
+                FROM ITEMPRICELEVELONBRANCH  IPOB
+                WHERE   ( IPOB.SYSBRANCHID = ( SELECT COMPANY.WORKSYSBRANCHID FROM COMPANY)) AND
+                            ( IPOB.SYSITEMID = ITEMS.SYSITEMID ) AND
+                            ( IPOB.LEVELNO = 0 ) AND
+                            ( IPOB.SYSUNITID = (    SELECT max( IU.SYSUNITID  )
+                                                                            FROM ITEMUNIT  IU
+                                                                            WHERE   ( IU.SYSITEMID = ITEMS.SYSITEMID ) AND
+                                                                                        ( IU.MULTIPLE = 1 )
+                                                                        )
+                            )
+            )
+            END
+        )AS CF_PRICE,
+
+            (   SELECT  ITEMPRICELEVEL.PRICE
+                FROM    ITEMPRICELEVEL,ITEMUNIT
+                WHERE   ITEMPRICELEVEL.SYSITEMID = ITEMS.SYSITEMID
+                AND     ITEMPRICELEVEL.SYSUNITID = ITEMUNIT.SYSUNITID
+                AND     ITEMPRICELEVEL.SYSITEMID = ITEMUNIT.SYSITEMID
+                AND     ITEMUNIT.MULTIPLE =1
+                AND ITEMPRICELEVEL.LEVELNO = 0
+            )   AS CF_ITEMPRICELEVEL_PRICE,
+
+            ITEMS.SYSITEMGROUPL1ID AS CF_SYSITEMGROUPL1ID,
+            ITEMS.SYSITEMGROUPL2ID AS CF_SYSITEMGROUPL2ID,
+            ITEMS.SYSITEMGROUPL3ID AS CF_SYSITEMGROUPL3ID,
+            ITEMS.SYSITEMGROUPL4ID AS CF_SYSITEMGROUPL4ID,
+            ITEMS.SYSITEMGROUPL5ID AS CF_SYSITEMGROUPL5ID,
+            (   SELECT ITEMGROUPL1.GROUPNAME
+                FROM ITEMGROUPL1
+                WHERE ITEMGROUPL1.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+            )   AS CF_ITEMGROUPL1_GROUPNAME,
+            (   SELECT ITEMGROUPL2.GROUPNAME
+                FROM ITEMGROUPL2
+                WHERE ITEMGROUPL2.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL2.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+            )   AS CF_ITEMGROUPL2_GROUPNAME,
+            (   SELECT ITEMGROUPL3.GROUPNAME
+                FROM ITEMGROUPL3
+                WHERE ITEMGROUPL3.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL3.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+                and ITEMGROUPL3.SYSITEMGROUPL3ID = ITEMS.SYSITEMGROUPL3ID
+            )   AS CF_ITEMGROUPL3_GROUPNAME,
+            (    SELECT ITEMGROUPL4.GROUPNAME
+                FROM ITEMGROUPL4
+                WHERE ITEMGROUPL4.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL4.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+                and ITEMGROUPL4.SYSITEMGROUPL3ID = ITEMS.SYSITEMGROUPL3ID
+                and ITEMGROUPL4.SYSITEMGROUPL4ID = ITEMS.SYSITEMGROUPL4ID
+            )   AS CF_ITEMGROUPL4_GROUPNAME,
+            (   SELECT ITEMGROUPL5.GROUPNAME
+                FROM ITEMGROUPL5
+                WHERE ITEMGROUPL5.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL5.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+                and ITEMGROUPL5.SYSITEMGROUPL3ID = ITEMS.SYSITEMGROUPL3ID
+                and ITEMGROUPL5.SYSITEMGROUPL4ID = ITEMS.SYSITEMGROUPL4ID
+                and ITEMGROUPL5.SYSITEMGROUPL5ID = ITEMS.SYSITEMGROUPL5ID
+            )    AS CF_ITEMGROUPL5_GROUPNAME,
+(   SELECT ITEMGROUPL1.ORDINARY
+                FROM ITEMGROUPL1
+                WHERE ITEMGROUPL1.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+            )   AS CF_ITEMGROUPL1_ORDINARY,
+
+            (   SELECT ITEMGROUPL2.ORDINARY
+                FROM ITEMGROUPL2
+                WHERE ITEMGROUPL2.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL2.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+            )   AS CF_ITEMGROUPL2_ORDINARY,
+
+            (   SELECT ITEMGROUPL3.ORDINARY
+                FROM ITEMGROUPL3
+                WHERE ITEMGROUPL3.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL3.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+                and ITEMGROUPL3.SYSITEMGROUPL3ID = ITEMS.SYSITEMGROUPL3ID
+            )   AS CF_ITEMGROUPL3_ORDINARY,
+
+            (    SELECT ITEMGROUPL4.ORDINARY
+                FROM ITEMGROUPL4
+                WHERE ITEMGROUPL4.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL4.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+                and ITEMGROUPL4.SYSITEMGROUPL3ID = ITEMS.SYSITEMGROUPL3ID
+                and ITEMGROUPL4.SYSITEMGROUPL4ID = ITEMS.SYSITEMGROUPL4ID
+            )   AS CF_ITEMGROUPL4_ORDINARY,
+
+            (   SELECT ITEMGROUPL5.ORDINARY
+                FROM ITEMGROUPL5
+                WHERE ITEMGROUPL5.SYSITEMGROUPL1ID = ITEMS.SYSITEMGROUPL1ID
+                and ITEMGROUPL5.SYSITEMGROUPL2ID = ITEMS.SYSITEMGROUPL2ID
+                and ITEMGROUPL5.SYSITEMGROUPL3ID = ITEMS.SYSITEMGROUPL3ID
+                and ITEMGROUPL5.SYSITEMGROUPL4ID = ITEMS.SYSITEMGROUPL4ID
+                and ITEMGROUPL5.SYSITEMGROUPL5ID = ITEMS.SYSITEMGROUPL5ID
+            )    AS CF_ITEMGROUPL5_ORDINARY,
+
+            (   SELECT COMPANY.NAME
+                FROM COMPANY
+            )   AS CF_COMPANY
+
+
+
+FROM   ITEMS,WAREHOUSE
+WHERE  ITEMS.ITEMID NOT IN  ('DEPOSIT','DEPOSIT-NV')
+AND ITEMS.FEFFECTSTOCK = 1
+AND ITEMS.FSHOWONREPORT = 1
+AND ITEMS.FUSED = 1
+
+
+
+<filter>AND!<warehouse><item></filter>
+"""
+
+R01102_SQL = prepare_report_sql(R01102_REPORT_SQL)
+
+# การเรียงแถวของตัวรายงาน (sort= ใน datawindow)
+R01102_SORT = ("SYSBRANCHID", "SYSWAREHOUSEID",
+               "CF_ITEMGROUPL1_ORDINARY", "CF_ITEMGROUPL2_ORDINARY", "CF_ITEMGROUPL3_ORDINARY",
+               "CF_ITEMGROUPL4_ORDINARY", "CF_ITEMGROUPL5_ORDINARY", "CF_ITEMID")
+
+# ตารางที่ต้อง GRANT SELECT ทั้งตาราง (ต้องตรงกับ create_stock_readonly.sql)
+R01102_TABLES = ("ITEMS", "ITEMUNIT", "UNITNAME", "ITEMPRICELEVEL", "ITEMPRICELEVELONBRANCH",
+                 "ITEMGROUPL1", "ITEMGROUPL2", "ITEMGROUPL3", "ITEMGROUPL4", "ITEMGROUPL5",
+                 "COMPANY", "WAREHOUSE", "BRANCH")
+
+# ตารางเอกสาร (มีข้อมูลขาย/รับสินค้า) ให้สิทธิ์เฉพาะคอลัมน์ที่ query ใช้
+R01102_COLUMNS = {
+    "TRANS": ("SYSTRANNO", "TRANNO", "TRANDATE", "SYSVOUCHERID", "SYSBRANCHID", "SYSWAREHOUSEID",
+              "FCANCEL", "FAPPROVE", "FTaxInvoiceReplacement", "FVoidTaxInvoice", "DATEAPPROVE"),
+    "TRANDETAILITEM": ("SYSTRANNO", "SYSITEMID", "BASEQUANTITY", "FPROCESS"),
+    "VOUCHER": ("SYSVOUCHERID", "FSTOCKMAIN"),
+}
+
+# รายการเคลื่อนไหวตั้งแต่เวลาที่กำหนด ใช้ตอน r01 --compare เท่านั้น
+# เงื่อนไขต้องเหมือน subquery CF_QUANTITY ด้านบนทุกข้อ (เทสตรวจ)
+# CF_EFFECTIVE = เวลาที่ใบเริ่มมีผลต่อยอด: รายงานนับเฉพาะใบที่อนุมัติแล้ว ใบลงวันที่ย้อนหลังจึงมีผลตอนอนุมัติ
+R01102_MOVES_SQL = """
+SELECT WAREHOUSE.NAME AS CF_WNAME,
+       ITEMS.ITEMID AS CF_ITEMID,
+       CAST(H.TRANDATE AS datetime) AS CF_TRANDATE,
+       H.TRANNO AS CF_TRANNO,
+       D.BASEQUANTITY * V.FSTOCKMAIN AS CF_QUANTITY,
+       CAST(CASE WHEN H.DATEAPPROVE > H.TRANDATE THEN H.DATEAPPROVE ELSE H.TRANDATE END AS datetime) AS CF_EFFECTIVE
+FROM TRANS H, TRANDETAILITEM D, VOUCHER V, ITEMS, WAREHOUSE
+WHERE ( H.SYSVOUCHERID = V.SYSVOUCHERID ) AND
+      ( H.SYSTRANNO = D.SYSTRANNO ) AND
+      ( H.FTaxInvoiceReplacement = 0 ) AND
+      ( H.FVoidTaxInvoice = 0 ) AND
+      ( V.FSTOCKMAIN <> 0) AND
+      ( D.FPROCESS = 1) AND
+      ( H.FCANCEL = 0 ) AND
+      ( H.FAPPROVE = 1 ) AND
+      ( D.SYSITEMID = ITEMS.SYSITEMID ) AND
+      ( H.SYSBRANCHID = WAREHOUSE.SYSBRANCHID) AND
+      ( H.SYSWAREHOUSEID = WAREHOUSE.SYSWAREHOUSEID) AND
+      ( H.TRANDATE >= CONVERT(datetime, '{since}', 126) OR H.DATEAPPROVE >= CONVERT(datetime, '{since}', 126) )
+"""
+
+
+def r01_moves_sql(since):
+    """since = datetime ตามเวลาของฐานข้อมูล (เวลาไทย) · สร้างจากค่าของ agent เอง ไม่รับข้อความจากภายนอก"""
+    return R01102_MOVES_SQL.format(since=since.strftime("%Y-%m-%dT%H:%M:%S")).strip()
