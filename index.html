@@ -1395,6 +1395,23 @@
   </div>
 </div>
 
+<!-- ✏️ แก้เลขที่เอกสารของใบใน 🗂️ ประวัติปรับปรุง (29 ธ.ค. 2026) — แก้แค่เลข รายการในใบคงเดิม · สวิตช์ ADJUST_DOC_HISTORY_RENAME -->
+<div id="adjHistRenameModal" style="display:none;position:fixed;inset:0;background:rgba(10,20,40,0.82);z-index:10004;align-items:center;justify-content:center;" onclick="if(event.target.id==='adjHistRenameModal')closeAdjHistRenameModal()">
+  <div id="adjHistRenameCard" style="background:var(--surface);border-radius:16px;padding:26px 30px;min-width:340px;max-width:460px;width:92vw;box-shadow:0 8px 40px rgba(0,0,0,0.35);text-align:center;border-top:6px solid #6a3cb5;">
+    <div style="font-size:2.1rem;margin-bottom:8px;">✏️</div>
+    <div style="font-size:1.05rem;font-weight:700;color:#6a3cb5;margin-bottom:8px;">แก้เลขที่เอกสาร</div>
+    <div id="adjHistRenameSummary" style="font-size:0.85rem;color:var(--text2);margin-bottom:12px;line-height:1.5;"></div>
+    <input id="adjHistRenameInput" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="เลขที่เอกสารใหม่" oninput="onAdjHistRenameInput()" onkeydown="onAdjHistRenameKey(event)" style="width:100%;padding:11px 12px;border:2px solid var(--border);border-radius:10px;font-size:1rem;text-align:center;font-weight:700;font-family:'Inter',sans-serif;text-transform:uppercase;outline:none;background:var(--surface);color:var(--text);">
+    <div id="adjHistRenameErr" style="min-height:1.3em;font-size:0.75rem;font-weight:600;margin:6px 0 4px;line-height:1.4;"></div>
+    <div id="adjHistRenameReport" style="min-height:1.3em;font-size:0.8rem;font-weight:700;margin-bottom:8px;line-height:1.5;"></div>
+    <div style="font-size:0.72rem;color:var(--text3);margin-bottom:14px;line-height:1.5;">แก้เฉพาะเลขที่เอกสาร รายการในใบคงเดิม · เลขเดิมยังเก็บไว้ดูย้อนหลัง</div>
+    <div style="display:flex;gap:10px;">
+      <button onclick="closeAdjHistRenameModal()" style="flex:1;padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-size:0.9rem;font-weight:600;cursor:pointer;font-family:inherit;">ยกเลิก</button>
+      <button id="adjHistRenameOk" onclick="confirmAdjHistRename()" style="flex:1;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#9b5de5,#6a3cb5);color:#fff;font-size:0.9rem;font-weight:700;cursor:pointer;font-family:inherit;">บันทึกเลขใหม่</button>
+    </div>
+  </div>
+</div>
+
 <!-- นำเข้าประวัติ Report — ตัวอย่างก่อนนำเข้า (7 ต.ค. 2026) — เป็นประวัติอย่างเดียว ไม่ซ่อนแถวบนใบ 📦 -->
 <div id="adjHistImportModal" style="display:none;position:fixed;inset:0;background:rgba(10,20,40,0.82);z-index:10004;align-items:center;justify-content:center;" onclick="if(event.target.id==='adjHistImportModal')closeAdjHistImportModal()">
   <div id="adjHistImportCard" style="background:var(--surface);border-radius:16px;padding:24px 28px;min-width:340px;max-width:600px;width:94vw;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,0.35);border-top:6px solid #6a3cb5;">
@@ -5216,7 +5233,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   // PDA: refocus scan input เมื่อกลับจาก background
   // skip ถ้า login modal ยังเปิดอยู่ (PIN / branch / employee) — กัน focus ถูก steal จาก pinInput
   function _loginModalOpen(){
-    const ids=['pinModal','branchModal','employeeModal','r16MismatchModal','scanGapModal','zeroSysModal','noStockModal','stockPopupOverlay','historyStatsPopupOverlay','auditVerifyPopupOverlay','adjustDocPopupOverlay','adjHistPopupOverlay','adjErpOutsideOverlay','adjDocNoModal','adjHistImportModal','stockValidateOverlay','dashboardPopupOverlay','locationPopupOverlay','loginLogPopupOverlay'];
+    const ids=['pinModal','branchModal','employeeModal','r16MismatchModal','scanGapModal','zeroSysModal','noStockModal','stockPopupOverlay','historyStatsPopupOverlay','auditVerifyPopupOverlay','adjustDocPopupOverlay','adjHistPopupOverlay','adjErpOutsideOverlay','adjDocNoModal','adjHistImportModal','adjHistRenameModal','stockValidateOverlay','dashboardPopupOverlay','locationPopupOverlay','loginLogPopupOverlay'];
     return ids.some(id=>document.getElementById(id)?.style.display==='flex');
   }
   document.addEventListener('visibilitychange',()=>{
@@ -10436,6 +10453,12 @@ let ADJUST_DOC_HISTORY_ARCHIVE=true;
 //   "ไฟล์เฉพาะที่ขาด" = บรรทัดที่ไม่อยู่ในใบนั้นและไม่พบในใบอื่น (ดู _adjHistCheckEntry) — อ่านอย่างเดียว ไม่เขียน Cloud ไม่แตะคีย์ซ่อนแถว
 //   false = Status "ยังไม่เข้า" เหมือนเดิม ไม่มีผลต่อบรรทัด/ปุ่ม (ทางถอย — เทสสลับได้)
 let ADJUST_DOC_HISTORY_LINE_CHECK=true;
+// ✏️ แก้เลขที่เอกสาร (29 ธ.ค. 2026 · ผู้ใช้สั่ง — ยกเลิกใบใน ProMaxx แล้วนำเข้าไฟล์เดิมใหม่ได้เลขใหม่ หรือพิมพ์เลขผิด)
+//   ปุ่ม ✏️ แก้เลข ในแถวของใบที่ Export จากแอป "รอบนี้" (ไม่ใช่ใบ 📥 นำเข้า/รอบก่อน) → หน้าต่างแก้เลข (เทียบกับ R02.102 สดๆ ไม่บล็อก)
+//   แก้แค่เลข: รายการในใบและคีย์ซ่อนแถวคงเดิม · เลขก่อนแก้เก็บใน entry.prev=[{no,by,at}] (เก่า→ใหม่) แสดง "เดิม …" ใต้เลขใหม่
+//   false = ไม่มีปุ่มและไม่แสดง "เดิม …" (ทางถอย — เทสสลับได้ · เลขใหม่ที่บันทึกแล้วคงอยู่)
+let ADJUST_DOC_HISTORY_RENAME=true;
+let _adjHistRenameCur=null;        // หน้าต่างแก้เลขที่เปิดอยู่ {no,branch,epoch}
 let _adjHistResendArm='';          // เลขที่เอกสารที่กดดาวน์โหลด "ไฟล์เฉพาะที่ขาด" แล้วรอยืนยันขั้นที่ 2
 const _adjHistResent=new Set();    // เลขที่เอกสารที่ดาวน์โหลดไฟล์เฉพาะที่ขาดไปแล้ว (ในหน้านี้เท่านั้น — ไว้เตือนไม่ให้นำเข้าซ้ำ)
 let _adjHistCheckSig='';           // ผลตรวจชุดที่วาดอยู่ — วาดตารางประวัติใหม่เฉพาะเมื่อผลเปลี่ยน
@@ -12211,7 +12234,7 @@ function closeAdjustDocPopup(){
   // ประวัติ/ช่องเลขที่เอกสารซ้อนอยู่เหนือ 📦 — ปิด 📦 ต้องปิดไปด้วย (ไม่ให้ค้างลอย) · กำลังบันทึกอยู่ = คง modal ไว้จนเสร็จ
   const h=document.getElementById('adjHistPopupOverlay');if(h)h.style.display='none';
   const xo=document.getElementById('adjErpOutsideOverlay');if(xo)xo.style.display='none';
-  if(!_adjHistBusy){for(const id of ['adjDocNoModal','adjHistImportModal']){const m=document.getElementById(id);if(m)m.style.display='none';}_adjHistImportCur=null;}
+  if(!_adjHistBusy){for(const id of ['adjDocNoModal','adjHistImportModal','adjHistRenameModal']){const m=document.getElementById(id);if(m)m.style.display='none';}_adjHistImportCur=null;_adjHistRenameCur=null;}
   _closeModal('adjustDocPopupOverlay','adjustDocPopupCard',()=>document.getElementById('scanInput').focus());
 }
 function handleAdjustDocOverlayClick(e){if(e.target===document.getElementById('adjustDocPopupOverlay'))closeAdjustDocPopup();}
@@ -12379,6 +12402,8 @@ function _adjHistParseEntries(arr){
     if(!x||typeof x.no!=='string'||!x.no||!['ords','irps'].includes(x.dir)||!Array.isArray(x.rows))continue;
     const en={no:x.no,dir:x.dir,at:x.at||'',by:x.by||'',rows:x.rows.filter(r=>Array.isArray(r)&&typeof r[0]==='string')};
     if(x.src==='erp'){en.src='erp';en.file=String(x.file||'');en.impBy=String(x.impBy||'');en.impAt=String(x.impAt||'');}   // นำเข้าจาก ERP — ต้องคงธงนี้ไว้ ไม่งั้นถูกมองเป็นเอกสารที่ Export แล้วซ่อนแถวบนใบ
+    const prev=(Array.isArray(x.prev)?x.prev:[]).filter(p=>p&&typeof p.no==='string'&&p.no).map(p=>({no:p.no,by:String(p.by||''),at:String(p.at||'')}));
+    if(prev.length)en.prev=prev;   // เลขเดิมของใบที่แก้เลขแล้ว — ต้องคงไว้ ไม่งั้นหายเมื่อมีการเขียนประวัติครั้งถัดไป
     entries.push(en);
   }
   return entries;
@@ -12588,6 +12613,144 @@ async function _adjHistRemove(no,branch,epoch){
   _adjHistArchiveApply(branch,saved);
   return {ok:true,removed,entries:merged.entries};
 }
+// ── ✏️ แก้เลขที่เอกสาร (ดูคอมเมนต์ที่สวิตช์ ADJUST_DOC_HISTORY_RENAME) ─────────────────────────────
+function _adjHistRenameOn(){return ADJUST_DOC_HISTORY_RENAME&&_adjHistEnabled();}
+function _adjHistRenameEntry(){
+  const cur=_adjHistRenameCur;
+  return cur?_adjHistEntries().find(e=>e.no===cur.no&&e.src!=='erp')||null:null;
+}
+// → {ok,no,error} · ว่าง/ยาวเกิน/เท่าเลขปัจจุบัน/ซ้ำกับใบอื่นในรอบ = บล็อก (กติกาเดียวกับตอน Export)
+function _adjValidateRenameNo(raw,entry,entries){
+  const no=_adjNormDocNo(raw);
+  if(!no)return {ok:false,no,error:'กรุณากรอกเลขที่เอกสารใหม่'};
+  if(no===entry.no)return {ok:false,no,error:'เป็นเลขปัจจุบันอยู่แล้ว ยังไม่มีอะไรเปลี่ยน'};
+  const others=entries.filter(e=>e!==entry);
+  if(others.some(e=>e.no===no&&e.src==='erp'))return {ok:false,no,error:'เลขนี้อยู่ในประวัติจาก 📥 นำเข้า Report แล้ว — กด 🗑 ลบใบที่นำเข้าก่อน'};
+  return _adjValidateDocNo(no,others);
+}
+// คำเตือนที่ไม่บล็อก
+function _adjHistRenameWarn(no,entry,entries){
+  const t=ADJ_ERP_DIR_TYPE[entry.dir];
+  if(!no.startsWith(t))return `ℹ️ ไม่ได้ขึ้นต้นด้วย ${t} — ตรวจเลขที่เอกสารอีกครั้ง (ยังบันทึกได้)`;
+  const o=entries.find(e=>e!==entry&&(e.prev||[]).some(p=>p.no===no));
+  return o?`ℹ️ เลขนี้เคยเป็นเลขเดิมของใบ ${o.no} — ตรวจอีกครั้ง (ยังบันทึกได้)`:'';
+}
+// ผลเทียบเลขที่พิมพ์กับ R02.102 ที่แนบ (ใช้ตัวตัดสินเดียวกับ 🔎 ตัวชี้บรรทัดหาย) — บอกเฉยๆ ไม่บล็อก
+function _adjHistRenameReport(){
+  const el=document.getElementById('adjHistRenameReport');if(!el)return;
+  const entry=_adjHistRenameEntry();
+  const inp=document.getElementById('adjHistRenameInput');
+  const no=_adjNormDocNo(inp&&inp.value);
+  if(!entry||!no||no===entry.no||!_adjHistCheckOn()){el.textContent='';return;}
+  // บอกแค่จำนวนบรรทัดที่ตรง (matched − diff) จึงไม่ต้องรู้ว่าบรรทัดที่ขาดไปอยู่ใบอื่นไหม — ส่ง claimed ว่าง
+  const c=_adjHistCheckEntry({...entry,no},_adjErpCurrent(),new Set());
+  let text,color='var(--text3)';
+  if(c.state==='noreport')text='ℹ️ ยังไม่ได้แนบ R02.102 ของรอบนี้';
+  else if(c.state==='uncovered')text='ℹ️ R02.102 ที่แนบยังไม่ถึงเวลาที่ส่งออกใบนี้ — แนบรายงานใหม่';
+  else if(c.state==='nodoc')text='ℹ️ ยังไม่พบเลขนี้ใน R02.102 — อนุมัติใน ProMaxx แล้วแนบรายงานใหม่';
+  else if(c.state==='wrongno'){text=`⚠️ พบใบเลขนี้ แต่รายการตรงกันแค่ ${c.matched} จาก ${c.total} — ตรวจเลขอีกครั้ง`;color='var(--yellow)';}
+  else{
+    const ok=c.matched-c.diff;
+    text=`${ok===c.total?'✅':'⚠️'} พบใบใน R02.102 · ตรง ${ok} จาก ${c.total} บรรทัด`;
+    color=ok===c.total?'var(--green)':'var(--yellow)';
+  }
+  el.textContent=text;el.style.color=color;
+}
+function _adjHistRenameMsg(text,kind){const e=document.getElementById('adjHistRenameErr');if(!e)return;e.textContent=text||'';e.style.color=kind==='warn'?'var(--yellow)':'var(--red)';}
+function openAdjHistRenameModal(no){
+  if(!_adjHistRenameOn()||_adjHistBusy)return;
+  const entry=_adjHistEntries().find(e=>e.no===no&&e.src!=='erp');if(!entry)return;
+  _adjHistRenameCur={no,branch:currentBranch,epoch:_countResetAt||''};
+  _adjHistUndoArm='';renderAdjHistTable();
+  const s=document.getElementById('adjHistRenameSummary');if(s)s.textContent=`${entry.dir.toUpperCase()} · ${entry.rows.length} รายการ · เลขเดิม ${entry.no}`;
+  const i=document.getElementById('adjHistRenameInput');if(i)i.value=entry.no;
+  _adjHistRenameMsg('','');_adjHistRenameReport();
+  const ok=document.getElementById('adjHistRenameOk');if(ok){ok.disabled=false;ok.textContent='บันทึกเลขใหม่';}
+  const m=document.getElementById('adjHistRenameModal');if(m)m.style.display='flex';
+  setTimeout(()=>{const x=document.getElementById('adjHistRenameInput');if(x){x.focus();x.select();}},50);
+}
+function closeAdjHistRenameModal(){
+  if(_adjHistBusy)return;   // กำลังบันทึก — ปิดไม่ได้ (ไม่งั้นผู้ใช้ไม่เห็นผล)
+  const m=document.getElementById('adjHistRenameModal');if(m)m.style.display='none';
+  _adjHistRenameCur=null;
+}
+function onAdjHistRenameInput(){
+  const i=document.getElementById('adjHistRenameInput');if(!i)return;
+  const entry=_adjHistRenameEntry();
+  const no=_adjNormDocNo(i.value);
+  _adjHistRenameMsg(entry&&no&&no!==entry.no?_adjHistRenameWarn(no,entry,_adjHistEntries()):'','warn');
+  _adjHistRenameReport();
+}
+function onAdjHistRenameKey(e){
+  if(e.key==='Enter'){e.preventDefault();confirmAdjHistRename();}
+  // stopPropagation: ตัวดัก Esc ระดับทั้งหน้าจะปิดป็อปอัพอื่นแล้วดึงโฟกัสไปช่องสแกนใน 220ms (ยิงบาร์โค้ดตอนนั้น = เข้าช่องสแกนหลังป็อปอัพ)
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeAdjHistRenameModal();}
+}
+async function confirmAdjHistRename(){
+  if(_adjHistBusy)return;
+  const cur=_adjHistRenameCur;if(!cur)return;
+  if(!_adjHistRenameOn()||currentBranch!==cur.branch||(_countResetAt||'')!==cur.epoch){closeAdjHistRenameModal();return;}   // สวิตช์/สิทธิ์/สาขา/รอบเปลี่ยนระหว่างเปิด
+  const entry=_adjHistRenameEntry();
+  if(!entry){closeAdjHistRenameModal();renderAdjHistTable();toast('ใบนี้ไม่อยู่ในประวัติแล้ว (ถูกคืนหรือแก้จากเครื่องอื่น)','warn');return;}
+  const inp=document.getElementById('adjHistRenameInput');
+  const v=_adjValidateRenameNo(inp&&inp.value,entry,_adjHistEntries());
+  if(!v.ok){_adjHistRenameMsg(v.error,'err');if(inp)inp.focus();return;}
+  _adjHistBusy=true;
+  const okBtn=document.getElementById('adjHistRenameOk');if(okBtn){okBtn.disabled=true;okBtn.textContent='กำลังบันทึก…';}
+  let res;
+  try{res=await _adjHistRename(cur.no,v.no,cur.branch,cur.epoch);}
+  finally{_adjHistBusy=false;if(okBtn){okBtn.disabled=false;okBtn.textContent='บันทึกเลขใหม่';}}
+  if(!res.ok){
+    if(res.kind==='dup'){_adjHistRefreshUi();_adjHistRenameMsg(`เลขที่เอกสารนี้ถูกใช้แล้ว (${_adjHistFmtAt(res.entry.at)}${res.entry.by?' · '+res.entry.by:''}) — ใช้เลขอื่น`,'err');return;}
+    if(res.kind==='gone'){closeAdjHistRenameModal();_adjHistRefreshUi(true);toast('ใบนี้ไม่อยู่ในประวัติแล้ว (ถูกคืนหรือแก้จากเครื่องอื่น)','warn',9000);return;}
+    if(res.kind==='stale'){closeAdjHistRenameModal();toast('สาขา/รอบนับเปลี่ยนระหว่างบันทึก — ตรวจ 🗂️ ประวัติปรับปรุงอีกครั้ง','warn',9000);return;}
+    // หมดเวลา = อาจบันทึกสำเร็จทีหลังก็ได้ จึงไม่อ้างว่าเลขยังไม่เปลี่ยน (ลองใหม่แล้วถ้าสำเร็จไปแล้วจะขึ้น "ไม่อยู่ในประวัติแล้ว" และจออัปเดตเอง)
+    _adjHistRenameMsg(`บันทึกขึ้น Cloud ไม่สำเร็จ (${_shortErr(res.error)}) — ${res.error==='หมดเวลา'?'ตรวจเลขใน 🗂️ ก่อนลองใหม่':'เลขยังไม่เปลี่ยน ลองใหม่'}`,'err');
+    return;
+  }
+  if(_adjHistExpanded.delete(cur.no))_adjHistExpanded.add(v.no);   // ใบที่กางอยู่ยังกางอยู่
+  if(_adjHistResent.delete(cur.no))_adjHistResent.add(v.no);       // "ดาวน์โหลดไฟล์ที่ขาดไปแล้ว" ตามไปด้วย
+  closeAdjHistRenameModal();
+  _adjHistRefreshUi(true);
+  toast(`แก้เลขที่เอกสารแล้ว: ${cur.no} → ${v.no}`,'success',6000);
+}
+// แก้เลขใน transaction (อ่าน-ตรวจ-เขียน ทั้งประวัติรอบนี้และประวัติสะสม) → {ok} | {ok:false,kind:'gone'|'dup'|'stale'|'fail'} · ไม่ผ่าน = ไม่เขียน แต่ state ในเครื่องตามที่อ่านได้
+async function _adjHistRename(oldNo,newNo,branch,epoch){
+  if(!_db)return {ok:false,kind:'fail',error:'ไม่ได้เชื่อมต่อ Cloud'};
+  let merged=null,problem=null,saved=null;
+  const keep=_adjHistArchiveOn(),by=currentUser||'',at=new Date().toISOString();
+  try{
+    await _adjErpWithTimeout(_db.runTransaction(async tx=>{
+      merged=null;problem=null;saved=null;   // transaction อาจรันซ้ำ — เริ่มใหม่ทุกครั้ง
+      const ref=_adjHistRef(branch);
+      const snap=await tx.get(ref);
+      const arch=await _adjHistArchiveRead(tx,branch,keep);
+      const cur=snap.exists?_adjHistFromDoc(snap.data()):null;
+      const entries=cur&&(cur.countResetAt||'')===epoch?cur.entries:[];
+      const seen={entries,by:cur?cur.updatedBy:'',at:cur?cur.updatedAt:''};
+      const target=entries.find(e=>e.no===oldNo&&e.src!=='erp');
+      if(!target){problem={kind:'gone'};merged=seen;return;}
+      const dup=entries.find(e=>e!==target&&e.no===newNo);
+      if(dup){problem={kind:'dup',entry:dup};merged=seen;return;}
+      const next=entries.map(e=>e===target?{...e,no:newNo,prev:[...(e.prev||[]),{no:oldNo,by,at}]}:e);
+      const payload=_adjHistToDoc(next,epoch,by);
+      const kb=Math.ceil(_sessionBlobBytes(payload.entries_json)/1024);
+      if(kb>=ADJ_HIST_MAX_KB)throw new Error(`ประวัติใหญ่ ${kb} KB ใกล้เพดาน Firestore`);
+      saved=_adjHistArchiveWrite(tx,arch,cur,epoch,next,oldNo,by);   // oldNo = เอาออกจากประวัติสะสมรอบนี้ (เข้าแทนด้วยใบเลขใหม่)
+      tx.set(ref,payload);
+      merged={entries:next,by,at};
+    }),20000);
+  }catch(e){
+    const msg=String(e&&e.message||e);console.warn('[adjhist rename]',msg);
+    return {ok:false,kind:'fail',error:msg};
+  }
+  if(!merged)return {ok:false,kind:'fail',error:'ไม่ได้ผลจาก Cloud'};
+  if(currentBranch!==branch||(_countResetAt||'')!==epoch||!_adjHistEnabled())return {ok:false,kind:'stale'};
+  _adjHistReadToken++;   // ผลอ่าน cloud ที่ค้างอยู่ (เก่ากว่าผลนี้) ห้ามทับ
+  _adjHistApply(branch,epoch,merged.entries,merged.by,merged.at);
+  _adjHistArchiveApply(branch,saved);
+  return problem?{ok:false,...problem}:{ok:true};
+}
 // ── เลขที่เอกสาร: ตัดช่องว่าง + ตัวพิมพ์ใหญ่ (ตรงกับ TRANNO ที่ _parseAdjErpRows แปลง toUpperCase — เตรียมจับคู่ Status รอบหน้า) ──
 function _adjNormDocNo(v){return String(v==null?'':v).replace(/\s+/g,'').toUpperCase();}
 function _adjHistFmtAt(iso){
@@ -12774,6 +12937,7 @@ function _refreshAdjHistCheckUi(){
   _refreshAdjHistBtn();
   const hv=document.getElementById('adjHistPopupOverlay');
   if(hv&&hv.style.display==='flex'&&_adjHistCheckSigOf(_adjHistCheck())!==_adjHistCheckSig)renderAdjHistTable();
+  if(_adjHistRenameCur)_adjHistRenameReport();   // รายงานเพิ่งมาถึงระหว่างเปิดหน้าต่างแก้เลข
 }
 // แถบสรุปเหนือตารางประวัติ
 function _renderAdjHistCheckBar(res){
@@ -12898,6 +13062,12 @@ function _adjHistRowHtml(e,key,past,check){
     const armed=!past&&_adjHistUndoArm===e.no;
     const n=esc(e.no);
     const erp=e.src==='erp';   // นำเข้าจาก ERP: ลบได้เฉพาะประวัติ (ไม่มีแถวที่ซ่อนไว้ให้คืน) · ที่ Export จากแอป: ↩ คืนแถวกลับตาราง
+    const ren=_adjHistRenameOn();
+    const last=ren&&e.prev&&e.prev.length?e.prev[e.prev.length-1]:null;
+    const prevHtml=last
+      ?`<div class="adj-hist-prev" title="${esc([...e.prev].reverse().map(p=>`เดิม ${p.no} · แก้โดย ${p.by||'—'} · ${_adjHistFmtAt(p.at)}`).join('\n'))}" style="font-size:0.66rem;font-weight:400;color:var(--text3);line-height:1.4;">เดิม ${esc(last.no)}<br>${esc(last.by||'—')} · ${esc(_adjHistFmtAt(last.at))}</div>`:'';
+    const editBtn=ren&&!past&&!erp
+      ?`<button type="button" data-no="${n}" title="แก้เลขที่เอกสาร (ยกเลิกใบใน ProMaxx แล้วนำเข้าใหม่ หรือพิมพ์เลขผิด)" onclick="event.stopPropagation();openAdjHistRenameModal(this.dataset.no)" style="${btn}border:1px solid rgba(106,60,181,0.35);background:rgba(155,93,229,0.08);color:#6a3cb5;margin-right:6px;">✏️ แก้เลข</button>`:'';
     const undo=past?'':armed
       ?`<button type="button" data-no="${n}" onclick="event.stopPropagation();undoAdjHistEntry(this.dataset.no)" style="${btn}border:none;background:var(--red);color:#fff;">${erp?'ยืนยันลบ':'ยืนยันคืน'}</button> <button type="button" data-no="${n}" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-weight:600;">ไม่</button>`
         +(erp
@@ -12905,12 +13075,12 @@ function _adjHistRowHtml(e,key,past,check){
           :`<div style="font-size:0.66rem;font-weight:400;color:var(--red);margin-top:4px;white-space:normal;max-width:230px;margin-left:auto;">${c&&c.matched?`ใบนี้อยู่ใน ProMaxx แล้ว ${c.matched} จาก ${c.total} บรรทัด — คืนแล้วส่งซ้ำจะปรับสต็อกซ้ำ`:'นำเข้าแล้ว การส่งซ้ำจะปรับสต็อกซ้ำ'}</div>`)
       :(erp
         ?`<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ (ไม่กระทบใบปรับปรุงสินค้าและตาราง 📦)" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);">🗑 ลบ</button>`
-        :`<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ แล้วรายการกลับมาที่ตาราง 📦" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);">↩ คืนรายการ</button>`);
+        :`<span style="white-space:nowrap;">${editBtn}<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ แล้วรายการกลับมาที่ตาราง 📦" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);">↩ คืนรายการ</button></span>`);
     const byCell=erp
       ?`<td title="${esc(`นำเข้า Report${e.impBy?' โดย '+e.impBy:''}${e.impAt?' · '+_adjHistFmtAt(e.impAt):''}${e.file?' · ไฟล์ '+e.file:''}`)}" style="white-space:nowrap;color:var(--text2);">📥 Report</td>`
       :`<td>${esc(e.by||'—')}</td>`;
     let html=`<tr data-no="${n}" data-key="${esc(key)}" onclick="toggleAdjHistRow(this.dataset.key)" style="cursor:pointer;">`
-      +`<td style="font-family:'Inter',sans-serif;font-weight:700;color:var(--accent);white-space:nowrap;">${open?'▾':'▸'} ${n}</td>`
+      +`<td style="font-family:'Inter',sans-serif;font-weight:700;color:var(--accent);white-space:nowrap;">${open?'▾':'▸'} ${n}${prevHtml}</td>`
       +`<td style="text-align:center;font-weight:700;white-space:nowrap;color:${dirCol};">${e.dir==='irps'?'🔺 IRPS':'🔻 ORDS'}</td>`
       +`<td style="white-space:nowrap;color:var(--text2);">${esc(_adjHistFmtAt(e.at))}</td>`
       +byCell
