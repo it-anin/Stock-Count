@@ -12824,7 +12824,7 @@ function _adjHistCheckNoteHtml(e,c){
   if(!c)return '';
   const box=(color,html)=>`<div style="margin:10px 2px 8px;font-size:0.74rem;line-height:1.6;color:${color};white-space:normal;">${html}</div>`;
   if(c.state==='uncovered')return box('var(--text3)','Report ที่แนบยังไม่ครอบเวลาที่ส่งออกใบนี้ — Export R02.102 ใหม่แล้วแนบอีกครั้ง');
-  if(c.state==='nodoc')return box('var(--yellow)','ไม่พบเลขที่ใบนี้ใน Report — ค้นเลขใบใน ProMaxx ก่อน: ยังไม่อนุมัติ → ตรวจแล้วกดอนุมัติ จากนั้นแนบ R02.102 ใหม่ (ห้ามส่งซ้ำ) · ไม่มีใบเลย → ↩ คืนรายการ แล้ว Export ใหม่ · อนุมัติแล้ว → ตรวจช่วงวันที่ของ Report และเลขที่ใบที่กรอกไว้ (อย่าส่งซ้ำ)');
+  if(c.state==='nodoc')return box('var(--yellow)','ไม่พบเลขที่เอกสารนี้ เกิดจากยังไม่ได้สร้างเอกสารใน PROMAXX หรือ ยังไม่ได้กดอนุมัติ • โปรดตรวจสอบหน้าเอกสารรับ/จ่ายตามประเภทเอกสาร');
   if(c.state==='wrongno')return box('var(--yellow)',`ใบเลขนี้ใน ProMaxx มีรายการตรงกันแค่ ${c.matched} จาก ${c.total} — อาจกรอกเลขที่เอกสารผิด จึงไม่ตัดสินรายบรรทัด`);
   if(!c.missing)return '';
   const n=_adjErpEsc(e.no),btn='padding:5px 12px;border-radius:7px;font-family:inherit;font-size:0.74rem;font-weight:700;cursor:pointer;';
