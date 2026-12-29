@@ -2,8 +2,8 @@
 
 **สถานะ**
 - เฟส 1a (R05.106 ตารางบาร์โค้ด): ใช้จริงตั้งแต่ 27 ธ.ค. 2026 (Task `StockAgentR05` 07:00 · [ปิด `BOT05106` แล้ว](#bot05106-ปิดแล้ว-28-ธค-2026) 28 ธ.ค. 2026)
-- เฟส 2 (R01.102 ยอดคงเหลือ): อยู่[ช่วงเทียบ](#r01102-ยอดคงเหลือ-เฟส-2)กับฐานข้อมูลจริง ยังไม่ได้ใช้จริง (เทียบผ่านครั้งแรก 27 ธ.ค. 2026)
-- เฟส 3 (R16 สาขายา): โค้ดพร้อม ยังไม่ได้ติดตั้ง ([ติดตั้ง เทียบ และสลับ](#r16-สาขายา-เฟส-3))
+- เฟส 2 (R01.102 ยอดคงเหลือ): อยู่[ช่วงเทียบ](#r01102-ยอดคงเหลือ-เฟส-2) ยังไม่ได้ใช้จริง · ผ่าน 28 และ 29 ธ.ค. 2026 · กำหนด[สลับ](#สลับใช้จริง-หลังผ่านเกณฑ์) จันทร์ 4 ม.ค. 2027
+- เฟส 3 (R16 สาขายา): อยู่[ช่วงเทียบ](#r16-สาขายา-เฟส-3) ยังไม่ได้ใช้จริง · ผ่านคืนแรก 28 ธ.ค. 2026
 
 รันบน BIGYAMAINPC (เครื่องที่มี SQL Server ของ ProMaxx)
 
@@ -161,21 +161,48 @@ Register-ScheduledTask -TaskName "StockAgentR01" -Action $A -Trigger $T -Setting
 
 1. เช็กว่าไม่มีคนหรือระบบอื่นใช้ `Desktop\run-upload-stock\Allstock.CSV` เพราะ agent เขียนไฟล์ของตัวเองใน `out\` เท่านั้น
 2. เช็กว่าเว็บ sale support ไม่ต้องพึ่ง `r01102-bot` (บอทนี้อัป `Allstock.CSV` เข้าตาราง `stock` บน Supabase ซึ่ง agent นี้ไม่ทำ): หน้า **CHECK STOCK** กด **ดึงข้อมูลล่าสุด** แล้วเวลา **ข้อมูล ณ** ต้องอัปเดต (`stock-agent` ของ `anin_sale_support` เป็นคนดึง · 28 ธ.ค. 2026 ผ่าน) ถ้าไม่อัปเดต อย่าเพิ่งปิดบอท
-3. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:30 แล้วปิด (ไม่ลบ) Task เดิมทั้งสาม ทำต่อกันในรอบเดียว (`BOTR01102-CycleCount` จะเลิกใช้ และมีขั้นเขียน `{สาขา}_r01` ได้เหมือนกัน):
+   - หน้า **เบิกด่วน** และ **BackOrder** อ่านตาราง `stock` เดียวกันแต่ไม่สั่งดึงเอง หลังปิดบอทจะเห็นยอดคลังเท่าครั้งล่าสุดที่มีคนเปิดหน้า CHECK STOCK
+3. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:30 แล้วปิด (ไม่ลบ) Task เดิมทั้งสาม ทำต่อกันในรอบเดียว (`BOTR01102-CycleCount` จะเลิกใช้ และมีขั้นเขียน `{สาขา}_r01` ได้เหมือนกัน)
+   - ทำหลัง 07:45 เมื่อช่วงเทียบเช้านั้นขึ้น ✅ แล้ว: เช้านั้นยังเป็น R01 ของบอทเดิม agent เขียนจริงเช้าถัดไป
+   - อย่าทำช่วง 07:25–07:45 (บอทเดิมเขียนราว 07:31 และ agent เทียบ 07:40)
 
 ```powershell
 $Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
 $A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "r01" -WorkingDirectory $Root
 $T = New-ScheduledTaskTrigger -Daily -At "07:30"
 Set-ScheduledTask -TaskName "StockAgentR01" -Action $A -Trigger $T
-Disable-ScheduledTask -TaskName "AutoR01-CycleCount"
-Disable-ScheduledTask -TaskName "BOTR01102-CycleCount"
-Disable-ScheduledTask -TaskName "BOTR01102_Allstock"
+foreach ($name in "AutoR01-CycleCount", "BOTR01102-CycleCount", "BOTR01102_Allstock") {
+  Get-ScheduledTask -TaskName $name | Disable-ScheduledTask
+}
 ```
 
-4. เช้าแรกต้องมีข้อความ ✅ และในหน้าเว็บ R01 เป็นเวลาเช้าวันนั้น
+4. ตรวจ: `StockAgentR01` ต้องเป็น `Ready` และ Arguments เป็น `r01` · อีกสามตัวต้องเป็น `Disabled`
 
-**ย้อนกลับ:** `Enable-ScheduledTask -TaskName "AutoR01-CycleCount"` แล้ว `Disable-ScheduledTask -TaskName "StockAgentR01"`
+```powershell
+Get-ScheduledTask -TaskName "StockAgentR01", "AutoR01-CycleCount", "BOTR01102-CycleCount", "BOTR01102_Allstock" |
+  Select-Object TaskName, State, @{ Name = 'Arguments'; Expression = { $_.Actions[0].Arguments } }
+```
+
+5. เช้าแรกที่ agent เขียนจริงต้องมีข้อความ ✅ และในหน้าเว็บ R01 เป็นเวลาเช้าวันนั้น
+   (ถ้ามี ⏭️ เข้ามาทันทีหลังสลับ คือ Task รันชดเชยแล้วเห็นว่าเช้านั้นมี R01 ครบแล้ว ปกติ)
+
+**ย้อนกลับ:**
+
+```powershell
+Get-ScheduledTask -TaskName "AutoR01-CycleCount" | Enable-ScheduledTask
+Disable-ScheduledTask -TaskName "StockAgentR01"
+```
+
+### ได้ ❌ ก่อน 08:00
+
+Task นี้ไม่ลองใหม่เอง ให้สั่งซ้ำ (มี R01 ของวันนี้แล้ว agent จะไม่เขียนทับ):
+
+```powershell
+Start-ScheduledTask -TaskName "StockAgentR01"
+```
+
+- ยังไม่ผ่าน: รันบอทเดิมด้วยมือ `C:\Users\AninMainPC\Automation\auto-r01\run_auto_r01.bat` ให้เสร็จก่อนเปิดร้าน
+- ข้อความบอกว่า `บางสาขามี R01 ของวันนี้แล้ว`: สั่งซ้ำไม่ช่วย ให้ทำตามที่ข้อความบอก
 
 ### ถ้าเลย 08:00 แล้วยังไม่มี R01
 
@@ -252,6 +279,8 @@ $S = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLim
        -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 2)
 Set-ScheduledTask -TaskName "StockAgentR16" -Action $A -Trigger $T -Settings $S
 ```
+
+ยังไม่ได้พิสูจน์บนเครื่องจริงว่า `-RestartCount` ลองใหม่ให้เมื่อ agent จบด้วย ❌ เห็น ❌ แล้วให้ทำตาม[คืนที่ agent ล้ม](#คืนที่-agent-ล้ม)เสมอ
 
 3. ให้ `auto-r16` อ่านจากโฟลเดอร์ของ agent (ต่อท้าย flag เดิม ไม่แตะ flag อื่น):
 
