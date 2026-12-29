@@ -305,6 +305,22 @@ test('รายงานมาถึงระหว่างเปิดหน�
   await closeApp(app);
 });
 
+test('★ ใบที่ขึ้น "↪ เลขใหม่" (ใบเดิมยังอยู่ · บรรทัดที่ขาดเข้าใบใหม่) → ✏️ เป็นเลขใบนั้นต้องได้คำเตือน ไม่ใช่ ✅', async ({ browser }) => {
+  const app = await bootBare(browser);
+  await seed(app.page);
+  // ใบเดิมยังอยู่ใน ProMaxx 2 จาก 3 บรรทัด · O003 เข้าด้วย "ไฟล์เฉพาะที่ขาด" เป็นใบ NEW_NO — กรณีนี้ไม่ใช่การเปลี่ยนเลขของทั้งใบ
+  await putReport(app.page, [erpDoc(A_NO, { O001: 2, O002: 2 }), erpDoc(NEW_NO, { O003: 2 })]);
+  await openHist(app.page);
+  await app.page.waitForFunction(() => _adjErp && Object.keys(_adjErp.docs).length === 2, null, { timeout: 5000, polling: 50 });
+  expect((await rows(app.page)).find((r) => r.no === A_NO).status).toBe('↪ ' + NEW_NO);
+  await openRename(app.page);
+  await type(app.page, NEW_NO);
+  const m = await modal(app.page);
+  expect(m.report).toBe('⚠️ พบใบเลขนี้ แต่รายการตรงกันแค่ 1 จาก 3 — ตรวจเลขอีกครั้ง');
+  expect(m.reportColor).toBe('var(--yellow)');
+  await closeApp(app);
+});
+
 test('★ บันทึกแบบ atomic: cloud ล้ม/ไม่มี _db/ใหญ่เกิน = ไม่เปลี่ยนอะไร หน้าต่างค้างให้ลองใหม่ · กลับมาแล้วบันทึกได้', async ({ browser }) => {
   const app = await bootBare(browser);
   await seed(app.page);
