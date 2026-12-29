@@ -220,7 +220,7 @@ test('ไม่พบใบ: รายงานครอบเวลาส่ง
   expect(await status({ docs: [{ ...erpDoc('ORDSBY123', { A: 1 }), type: 'IRPS' }] })).toBe('ไม่พบใบใน Report');
   await open(app.page, 'ORDSBY123');
   const d = await detail(app.page);
-  expect(d.note).toContain('ไม่พบเลขที่ใบนี้ใน Report');
+  expect(d.note).toBe('ไม่พบเลขที่เอกสารนี้ เกิดจากยังไม่ได้สร้างเอกสารใน PROMAXX หรือ ยังไม่ได้กดอนุมัติ • โปรดตรวจสอบหน้าเอกสารรับ/จ่ายตามประเภทเอกสาร');   // ถ้อยคำที่ผู้ใช้กำหนด (29 ธ.ค. 2026)
   expect(d.buttons).toEqual([]);
   expect(d.head).not.toContain('ใน ProMaxx');
   await closeApp(app);
@@ -236,8 +236,8 @@ test('★ มีทั้งบรรทัดขาดและใบที่�
   expect(v.bar).toContain('❌ ไม่พบทั้งใบ 1 ใบ');
   await open(app.page, 'ORDSBY051');
   const note = (await detail(app.page)).note;
-  expect(note).toContain('ยังไม่อนุมัติ → ตรวจแล้วกดอนุมัติ');   // ใบรออนุมัติไม่ขึ้นใน R02.102 — ห้ามพาไปส่งซ้ำ
-  expect(note).toContain('ไม่มีใบเลย → ↩ คืนรายการ แล้ว Export ใหม่');
+  expect(note).toContain('ยังไม่ได้กดอนุมัติ');   // ใบรออนุมัติไม่ขึ้นใน R02.102 — ข้อความต้องพูดถึงการอนุมัติ
+  expect(note).toContain('โปรดตรวจสอบหน้าเอกสารรับ/จ่ายตามประเภทเอกสาร');
   await open(app.page, 'ORDSBY051');   // ปิดใบแรกก่อน — detail() อ่านใบที่เปิดใบแรก
   await open(app.page, 'ORDSBY055');
   expect((await detail(app.page)).note).toContain('กดอนุมัติใน ProMaxx');
