@@ -22,7 +22,7 @@ const COVER = { ORDS: { fromDay: '2026-09-21', toAt: '2026-10-11 15:00' }, IRPS:
 
 async function seed(page, { entries, docs, cover = COVER, branch = 'SRC', role = 'pharmacist', skus = [], report = true } = {}) {
   await page.evaluate(({ entries, docs, cover, branch, role, skus, report, epoch }) => {
-    ADJUST_DOC_HISTORY = true; ADJUST_DOC_HISTORY_LINE_CHECK = true; ADJUST_DOC_EXPORT_BARCODE = true; ADJUST_DOC_ERP_CHECK = true; ADJUST_DOC_HISTORY_ARCHIVE = true; ADJ_ERP_WH = true;
+    ADJUST_DOC_HISTORY = true; ADJUST_DOC_HISTORY_LINE_CHECK = true; ADJUST_DOC_HISTORY_MOVED = true; ADJUST_DOC_EXPORT_BARCODE = true; ADJUST_DOC_ERP_CHECK = true; ADJUST_DOC_HISTORY_ARCHIVE = true; ADJ_ERP_WH = true;
     currentBranch = branch; currentRole = role; currentUser = 'Pharm'; _countResetAt = epoch;
     _adjHistExpanded.clear(); _adjHistUndoArm = ''; _adjHistResendArm = ''; _adjHistResent.clear(); _adjHistCheckSig = ''; _adjHistScope = 'round'; _adjHistAll = null;
     state.skuMap.clear(); state.scanData.clear(); state.skuDirectMap.clear(); state.barcodeMap.clear();
@@ -78,9 +78,10 @@ const CASE = {
   docs: [erpDoc('ORDSBY055', { 101250: 1, 101318: 1, 200069: 2 })],
 };
 
-test('ค่าที่ส่งมอบ: ADJUST_DOC_HISTORY_LINE_CHECK=true · แถบสรุป/ป้าย ⚠️ มีใน DOM', async ({ browser }) => {
+test('ค่าที่ส่งมอบ: ADJUST_DOC_HISTORY_LINE_CHECK=true · ADJUST_DOC_HISTORY_MOVED=true · แถบสรุป/ป้าย ⚠️ มีใน DOM', async ({ browser }) => {
   const app = await bootBare(browser);
   expect(await app.page.evaluate(() => ADJUST_DOC_HISTORY_LINE_CHECK)).toBe(true);
+  expect(await app.page.evaluate(() => ADJUST_DOC_HISTORY_MOVED)).toBe(true);
   expect(await app.page.evaluate(() => [!!document.querySelector('#adjHistPopupCard #adjHistCheck'), !!document.querySelector('#adjHistBtn #adjHistMiss')])).toEqual([true, true]);
   await closeApp(app);
 });
@@ -144,7 +145,7 @@ test('★ จำนวนไม่ตรง (เช่น ProMaxx เลือ�
   await closeApp(app);
 });
 
-test('★ สินค้าไปอยู่ใบอื่น (คีย์แทนแล้ว/ใบคีย์เอง) = "อยู่ใบอื่น" ไม่ลงไฟล์ · ใบอื่นที่แอปส่งสินค้านั้นเอง/ชนิดอื่น/ก่อนวันที่นับ ไม่นับ', async ({ browser }) => {
+test('★ สินค้าไปอยู่ใบอื่น (คีย์แทนแล้ว/ใบคีย์เอง) ไม่ลงไฟล์ · ใบอื่นที่แอปส่งสินค้านั้นเอง/ชนิดอื่น/ก่อนวันที่นับ ไม่นับ', async ({ browser }) => {
   const app = await bootBare(browser);
   await seed(app.page, {
     entries: [
@@ -163,24 +164,86 @@ test('★ สินค้าไปอยู่ใบอื่น (คีย์�
   await app.page.evaluate(() => { state.scanData.set('D', { status: 'stock_adjustment', firstScanAt: '2026-10-05 10:00:00' }); renderAdjHistTable(); });
   await open(app.page, 'ORDSBY001');
   const d = await detail(app.page);
-  expect(d.rows.slice(0, 4)).toEqual([['A', '↪ อยู่ในใบORDSBY081 (2 · 12/10 09:00)'], ['B', '❌ ไม่อยู่ใน ProMaxx'], ['C', '❌ ไม่อยู่ใน ProMaxx'], ['D', '❌ ไม่อยู่ใน ProMaxx']]);
+  expect(d.rows.slice(0, 4)).toEqual([['A', '↪ ย้ายเลขที่เอกสารORDSBY081 (2 · 12/10 09:00)'], ['B', '❌ ไม่อยู่ใน ProMaxx'], ['C', '❌ ไม่อยู่ใน ProMaxx'], ['D', '❌ ไม่อยู่ใน ProMaxx']]);
   expect(d.buttons).toEqual(['⬇️ ไฟล์เฉพาะที่ขาด (3)']);
   await press(app.page, '⬇️'); await press(app.page, 'ยืนยันดาวน์โหลด');
   expect((await lastText(app.page)).trim().split('\r\n').map((l) => l.split('\t')[0])).toEqual(['88B', '88C', '88D']);   // ⛔ A ต้องไม่อยู่ในไฟล์
   await closeApp(app);
 });
 
-test('★ สินค้าทุกบรรทัดที่ขาดไปอยู่ใบอื่น = "อยู่ใบอื่น N" ไม่นับเป็นขาด', async ({ browser }) => {
+// ── ↪ ย้ายเลขที่เอกสาร (29 ธ.ค. 2026 · ผู้ใช้สั่ง) ──
+const AFTER = { day: '2026-10-12', at: '2026-10-12 09:00' };   // ใบที่สร้างหลังวันส่งออก
+const chip = (page, no) => page.evaluate((no) => document.querySelector(`#adjHistBody > tr[data-no="${no}"]`).children[5].querySelector('span').title, no);
+
+test('★ ย้ายเลขที่เอกสาร: บรรทัดที่ขาดเข้า ProMaxx ด้วยเลขใหม่ → "↪ ย้ายเลขที่เอกสาร" · Status = เลขที่เอกสารใหม่ · ไม่นับเป็นต้องตรวจ · ไม่ลงไฟล์ซ้ำ · ↩ นับครบทุกบรรทัด', async ({ browser }) => {
   const app = await bootBare(browser);
-  await seed(app.page, {
-    entries: CASE.entries,
-    docs: [...CASE.docs, erpDoc('ORDSBY099', { 101367: 4 }, { day: '2026-10-12', at: '2026-10-12 09:00' })],
-  });
+  await seed(app.page, { entries: CASE.entries, docs: [...CASE.docs, erpDoc('ORDSBY099', { 101367: 4 }, AFTER)] });
+  const v = await view(app.page);
+  expect(v.status).toEqual({ ORDSBY055: '↪ ORDSBY099' });
+  expect(v.pill).toBeNull();
+  expect(v.bar).toContain('✅ ทุกบรรทัดของใบที่ส่งออกตรงกับ Report');
+  expect(await chip(app.page, 'ORDSBY055')).toBe('ย้ายเลขที่เอกสารไป ORDSBY099');
+  await open(app.page, 'ORDSBY055');
+  const d = await detail(app.page);
+  expect(d.rows).toEqual([['101250', '✅ ตรง'], ['101318', '✅ ตรง'], ['101367', '↪ ย้ายเลขที่เอกสารORDSBY099 (4 · 12/10 09:00)'], ['200069', '✅ ตรง']]);
+  expect(d.buttons).toEqual([]);
+  await app.page.evaluate(() => { downloadAdjHistMissing('ORDSBY055'); });
+  expect(await files(app.page)).toEqual([]);
+  await app.page.evaluate(() => armAdjHistUndo('ORDSBY055'));
+  expect(await app.page.evaluate(() => document.querySelector('#adjHistBody > tr[data-no="ORDSBY055"]').children[6].textContent)).toContain('ใบนี้อยู่ใน ProMaxx แล้ว 4 จาก 4 บรรทัด');
+  // เลขที่เอกสารมาจากไฟล์รายงานที่ผู้ใช้อัป — ต้องแสดงเป็นข้อความ ไม่ใช่ HTML (ทั้งใน Status และ tooltip)
+  const odd = 'ORDS"><b>X</b>';
+  await seed(app.page, { entries: CASE.entries, docs: [...CASE.docs, erpDoc(odd, { 101367: 4 }, AFTER)] });
+  expect((await view(app.page)).status.ORDSBY055).toBe('↪ ' + odd);
+  expect(await chip(app.page, 'ORDSBY055')).toBe('ย้ายเลขที่เอกสารไป ' + odd);
+  expect(await app.page.evaluate(() => document.querySelectorAll('#adjHistBody b').length)).toBe(0);
+  await closeApp(app);
+});
+
+test('★ ไม่ถือว่าย้าย (คงสีเหลือง "อยู่ในใบ"): จำนวนไม่เท่า · ใบก่อนวันที่ส่งออก · มีสองใบจำนวนเท่ากัน (อาจนำเข้าซ้ำ) · ใบวันเดียวกับที่ส่งออกยังนับว่าย้าย', async ({ browser }) => {
+  const app = await bootBare(browser);
+  const run = async (others) => {
+    await seed(app.page, { entries: CASE.entries, docs: [...CASE.docs, ...others] });
+    const status = (await view(app.page)).status.ORDSBY055;
+    await open(app.page, 'ORDSBY055');
+    const d = await detail(app.page);
+    return [status, d.rows[2][1], d.buttons];
+  };
+  expect(await run([erpDoc('ORDSBY099', { 101367: 40 }, AFTER)])).toEqual(['อยู่ใบอื่น 1', '↪ อยู่ในใบORDSBY099 (40 · 12/10 09:00)', []]);
+  expect(await run([erpDoc('ORDSBY099', { 101367: 4 }, { day: '2026-10-09', at: '2026-10-09 09:00' })])).toEqual(['อยู่ใบอื่น 1', '↪ อยู่ในใบORDSBY099 (4 · 09/10 09:00)', []]);
+  expect(await run([erpDoc('ORDSBY099', { 101367: 4 }, AFTER), erpDoc('ORDSBY100', { 101367: 4 }, AFTER)])).toEqual(['อยู่ใบอื่น 1', '↪ อยู่ในใบORDSBY099 (4 · 12/10 09:00)ORDSBY100 (4 · 12/10 09:00)', []]);
+  expect((await run([erpDoc('ORDSBY099', { 101367: 4 }, { day: '2026-10-10', at: '2026-10-10 15:00' })]))[0]).toBe('↪ ORDSBY099');
+  // มีใบอื่นของสินค้าเดียวกันแต่จำนวนต่าง (เช่นใบปรับ LOT) ปนอยู่ ใบที่จำนวนตรงยังนับว่าย้าย
+  expect((await run([erpDoc('ORDSBY099', { 101367: 4 }, AFTER), erpDoc('ORDSBY100', { 101367: 1 }, AFTER)])).slice(0, 2)).toEqual(['↪ ORDSBY099', '↪ ย้ายเลขที่เอกสารORDSBY099 (4 · 12/10 09:00)']);
+  await closeApp(app);
+});
+
+test('ย้ายไปสองใบ = "↪ ใบแรก +1" (ครบทุกใบใน tooltip) · ยังมีบรรทัดขาด = "ขาด N" ตามเดิม ไฟล์ได้เฉพาะที่ยังขาด', async ({ browser }) => {
+  const app = await bootBare(browser);
+  const entries = [entry('ORDSBY055', 'ords', [row('A', 1), row('B', 2), row('C', 1), row('D', 1), row('E', 1), row('F', 1)])];
+  const main = erpDoc('ORDSBY055', { D: 1, E: 1, F: 1 }), first = erpDoc('ORDSBY099', { A: 1, B: 2 }, AFTER), second = erpDoc('ORDSBY100', { C: 1 }, AFTER);
+  await seed(app.page, { entries, docs: [main, first, second] });
+  expect((await view(app.page)).status).toEqual({ ORDSBY055: '↪ ORDSBY099 +1' });
+  expect(await chip(app.page, 'ORDSBY055')).toBe('ย้ายเลขที่เอกสารไป ORDSBY099, ORDSBY100');
+  await seed(app.page, { entries, docs: [main, first] });
+  const v = await view(app.page);
+  expect(v.status).toEqual({ ORDSBY055: 'ขาด 1' });
+  expect(v.pill).toBe('⚠️ ขาด 1');
+  await open(app.page, 'ORDSBY055');
+  await press(app.page, '⬇️'); await press(app.page, 'ยืนยันดาวน์โหลด');
+  expect((await lastText(app.page)).trim().split('\r\n').map((l) => l.split('\t')[0])).toEqual(['88C']);
+  await closeApp(app);
+});
+
+test('ทางถอย: ADJUST_DOC_HISTORY_MOVED=false = "อยู่ใบอื่น N" / "อยู่ในใบ" และแถบสรุปเหมือนเดิม', async ({ browser }) => {
+  const app = await bootBare(browser);
+  await seed(app.page, { entries: CASE.entries, docs: [...CASE.docs, erpDoc('ORDSBY099', { 101367: 4 }, AFTER)] });
+  await app.page.evaluate(() => { ADJUST_DOC_HISTORY_MOVED = false; renderAdjHistTable(); });
   const v = await view(app.page);
   expect(v.status).toEqual({ ORDSBY055: 'อยู่ใบอื่น 1' });
-  expect(v.pill).toBeNull();
+  expect(v.bar).toContain('⚠️ ต้องตรวจอีก 1 ใบ');
   await open(app.page, 'ORDSBY055');
-  expect((await detail(app.page)).buttons).toEqual([]);
+  expect((await detail(app.page)).rows[2]).toEqual(['101367', '↪ อยู่ในใบORDSBY099 (4 · 12/10 09:00)']);
   await closeApp(app);
 });
 
@@ -294,7 +357,7 @@ test('★ รายงานใหม่เข้ามา (ทางเดี�
   await app.page.evaluate(() => { downloadAdjHistMissing('ORDSBY055'); });          // ปุ่มยืนยันที่ยังค้างบนจอ
   expect(await files(app.page)).toEqual([]);
   expect(await toasts(app.page)).toEqual(['warn|รายการที่ขาดเปลี่ยนไปแล้ว — ตรวจอีกครั้ง']);
-  expect((await view(app.page)).status).toEqual({ ORDSBY055: 'อยู่ใบอื่น 1' });
+  expect((await view(app.page)).status).toEqual({ ORDSBY055: '↪ ORDSBY099' });
   // hub ของผล ERP (ที่ listener/การแนบไฟล์เรียก) วาดตารางใหม่เอง
   await app.page.evaluate(() => { const docs = { ..._adjErp.docs }; delete docs.ORDSBY099; _adjErp = { ..._adjErp, docs, updatedAt: '2026-10-14T01:00:00.000Z' }; _applyStatAuditCardMode(); });
   expect((await view(app.page)).status).toEqual({ ORDSBY055: 'ขาด 1' });
@@ -320,13 +383,13 @@ test('ใบที่ 📥 นำเข้าจาก Report = "เข้าร
     entries: [...CASE.entries, entry('ORDSBY099', 'ords', [['101367', 4, 4, null, '', '']], { src: 'erp' })],
     docs: [...CASE.docs, erpDoc('ORDSBY099', { 101367: 4 })],
   });
-  expect((await view(app.page)).status).toEqual({ ORDSBY055: 'อยู่ใบอื่น 1', ORDSBY099: 'เข้าระบบแล้ว' });
+  expect((await view(app.page)).status).toEqual({ ORDSBY055: '↪ ORDSBY099', ORDSBY099: 'เข้าระบบแล้ว' });   // 📥 นำเข้าใบใหม่เข้าประวัติแล้ว ใบเดิมยังชี้ว่าย้ายเหมือนเดิม
   await open(app.page, 'ORDSBY099');
   expect((await detail(app.page)).head).not.toContain('ใน ProMaxx');
   // รอบก่อน (ปุ่ม "ทั้งหมด")
   await app.page.evaluate((old) => { _adjHistAll = { branch: 'SRC', rounds: { '2026-08-01T00:00:00.000Z': [old] }, error: '' }; _adjHistExpanded.clear(); setAdjHistScope('all'); },
     entry('ORDSOLD', 'ords', [row('A', 1)]));
-  expect((await view(app.page)).status).toMatchObject({ ORDSOLD: '—', ORDSBY055: 'อยู่ใบอื่น 1' });
+  expect((await view(app.page)).status).toMatchObject({ ORDSOLD: '—', ORDSBY055: '↪ ORDSBY099' });
   await closeApp(app);
 });
 
@@ -348,7 +411,7 @@ test('ทางถอย/ขอบเขต: สวิตช์ปิด = "ย�
   await closeApp(app);
 });
 
-test('เลย์เอาต์: ใบที่ขยาย (ชื่อยาว · อยู่ใบอื่น · ปุ่ม) ไม่ล้นแนวนอนที่หน้าต่าง 960px', async ({ browser }) => {
+test('เลย์เอาต์: ใบที่ขยาย (ชื่อยาว · เลขที่เอกสารใหม่ยาวใน Status · ปุ่ม) ไม่ล้นแนวนอนที่หน้าต่าง 960px', async ({ browser }) => {
   const app = await bootBare(browser);
   await app.page.setViewportSize({ width: 960, height: 800 });
   await seed(app.page, {
@@ -361,5 +424,15 @@ test('เลย์เอาต์: ใบที่ขยาย (ชื่อย�
   const size = await app.page.evaluate(() => { const b = document.querySelector('#adjHistPopupCard .stock-popup-body'); return [b.scrollWidth, b.clientWidth, b.querySelector('td[colspan="7"] table').querySelectorAll(':scope > tbody > tr').length]; });
   expect(size[2]).toBe(4);
   expect(size[0]).toBeLessThanOrEqual(size[1]);
+  expect((await view(app.page)).status.ORDSBY001261200055).toBe('ขาด 1');
+  // ครบทุกบรรทัดที่ขาด → Status เป็นเลขที่เอกสารใหม่ยาว 18 ตัว ก็ต้องไม่ล้น
+  await seed(app.page, {
+    entries: [entry('ORDSBY001261200055', 'ords', [row('101250', 1), row('101367', 4), row('200069', 2), row('300268', 6, { lot: 'MF00626116' })])],
+    docs: [erpDoc('ORDSBY001261200055', { 101250: 1, 200069: 2 }), erpDoc('ORDSBY001261200081', { 101367: 4 }, AFTER), erpDoc('ORDSBY001261200082', { 300268: 6 }, AFTER)],
+  });
+  await open(app.page, 'ORDSBY001261200055');
+  expect((await view(app.page)).status.ORDSBY001261200055).toBe('↪ ORDSBY001261200081 +1');
+  const wide = await app.page.evaluate(() => { const b = document.querySelector('#adjHistPopupCard .stock-popup-body'); return [b.scrollWidth, b.clientWidth]; });
+  expect(wide[0]).toBeLessThanOrEqual(wide[1]);
   await closeApp(app);
 });
