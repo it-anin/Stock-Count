@@ -10498,6 +10498,10 @@ let ADJUST_DOC_HISTORY_ARCHIVE=true;
 //   "ไฟล์เฉพาะที่ขาด" = บรรทัดที่ไม่อยู่ในใบนั้นและไม่พบในใบอื่น (ดู _adjHistCheckEntry) — อ่านอย่างเดียว ไม่เขียน Cloud ไม่แตะคีย์ซ่อนแถว
 //   false = Status "ยังไม่เข้า" เหมือนเดิม ไม่มีผลต่อบรรทัด/ปุ่ม (ทางถอย — เทสสลับได้)
 let ADJUST_DOC_HISTORY_LINE_CHECK=true;
+// ↪ ย้ายเลขที่เอกสาร (29 ธ.ค. 2026 · ผู้ใช้สั่ง): บรรทัดที่ไม่อยู่ในใบเดิม แต่เข้า ProMaxx ด้วยเลขที่ใหม่ (เช่นนำเข้า "ไฟล์เฉพาะที่ขาด") → ผลบรรทัด "↪ ย้ายเลขที่เอกสาร" · Status ของใบเดิม = เลขที่เอกสารใหม่
+//   ถือว่าย้ายเฉพาะเมื่อมีใบอื่นลงวันตั้งแต่วันที่ส่งออกและจำนวนเท่ากัน "ใบเดียว" — จำนวนไม่เท่า/ใบก่อนวันส่งออก/มีสองใบ (อาจนำเข้าซ้ำ) = "อยู่ในใบ" สีเหลืองเหมือนเดิม ให้คนตรวจเอง
+//   false = "อยู่ในใบ" / "อยู่ใบอื่น N" เหมือนเดิมทุกจุด (ทางถอย — เทสสลับได้)
+let ADJUST_DOC_HISTORY_MOVED=true;
 let _adjHistResendArm='';          // เลขที่เอกสารที่กดดาวน์โหลด "ไฟล์เฉพาะที่ขาด" แล้วรอยืนยันขั้นที่ 2
 const _adjHistResent=new Set();    // เลขที่เอกสารที่ดาวน์โหลดไฟล์เฉพาะที่ขาดไปแล้ว (ในหน้านี้เท่านั้น — ไว้เตือนไม่ให้นำเข้าซ้ำ)
 let _adjHistCheckSig='';           // ผลตรวจชุดที่วาดอยู่ — วาดตารางประวัติใหม่เฉพาะเมื่อผลเปลี่ยน
@@ -12775,14 +12779,15 @@ const ADJ_HIST_STATUS_UI={
   missing:{text:'ขาด',count:'missing',color:'var(--red)',bg:'rgba(214,48,49,0.14)'},
   diff:{text:'จำนวนไม่ตรง',count:'diff',color:'var(--yellow)',bg:'rgba(224,160,0,0.14)'},
   elsewhere:{text:'อยู่ใบอื่น',count:'elsewhere',color:'var(--yellow)',bg:'rgba(224,160,0,0.14)'},
+  moved:{text:'↪',color:'var(--accent)',bg:'rgba(0,114,198,0.12)'},   // ข้อความจริง = เลขที่เอกสารใหม่ (ประกอบใน _adjHistRowHtml)
 };
 // เอกสารที่นำเข้าจาก ERP (src:'erp') = "เข้าระบบแล้ว" โดยนิยาม (มาจากรายงานของ ProMaxx เอง) · check = ผลของ _adjHistCheckEntry (ไม่มี = ไม่ได้ตรวจ)
 function _adjHistStatus(entry,check){return entry&&entry.src==='erp'?'done':check?check.state:'none';}
 // ── 🔎 ตัวชี้บรรทัดหาย (ดูคอมเมนต์ที่สวิตช์ ADJUST_DOC_HISTORY_LINE_CHECK) — อ่านอย่างเดียว ──
 function _adjHistCheckOn(){return ADJUST_DOC_HISTORY_LINE_CHECK&&_adjHistEnabled()&&_adjErpEnabled();}
 // ผลของเอกสารที่ Export จากแอป 1 ใบ เทียบกับใบเลขเดียวกันในรายงาน · claimed = 'dir|เลขที่|sku' ของทุกเอกสารที่ Export จากแอป
-//   state: noreport · uncovered (รายงานยังไม่ครอบเวลาส่งออก) · nodoc (ครอบแล้วแต่ไม่มีใบเลขนี้) · wrongno · missing · diff · elsewhere · done
-//   lines: sku → {state:'ok'|'qty'|'elsewhere'|'missing', got?, others?}
+//   state: noreport · uncovered (รายงานยังไม่ครอบเวลาส่งออก) · nodoc (ครอบแล้วแต่ไม่มีใบเลขนี้) · wrongno · missing · diff · elsewhere · moved · done
+//   lines: sku → {state:'ok'|'qty'|'elsewhere'|'moved'|'missing', got?, others?} · movedTo = เลขที่เอกสารใหม่ (ดูสวิตช์ ADJUST_DOC_HISTORY_MOVED)
 //   ⛔ ไม่พบใบ/ตรงกันไม่ถึงครึ่ง = ห้ามตัดสินรายบรรทัด: เลขที่เอกสารพิมพ์ผิดแล้วบอกว่า "ขาดทั้งใบ" → นำเข้าซ้ำ = ปรับสต็อกสองเท่า
 //   ⛔ สินค้าที่พบในใบอื่นชนิดเดียวกัน (ตั้งแต่วันที่นับ · ไม่ใช่ใบที่แอปส่งสินค้านี้ไปเอง) = 'elsewhere' ไม่ใช่ 'missing' (อาจคีย์แทนไปแล้ว)
 function _adjHistCheckEntry(e,st,claimed){
@@ -12796,7 +12801,8 @@ function _adjHistCheckEntry(e,st,claimed){
     return{state:c&&d&&_adjErpDayKey(d)>=c.fromDay&&_adjErpAtKey(d)<=c.toAt?'nodoc':'uncovered'};
   }
   const idx=_adjErpIndex(st);
-  const lines=new Map();let matched=0,missing=0,diff=0,elsewhere=0;
+  const lines=new Map(),movedTo=[];let matched=0,missing=0,diff=0,elsewhere=0,moved=0;
+  const sentDay=_adjErpDayOf(e.at);
   for(const r of e.rows){
     const sku=r[0];
     if(Object.prototype.hasOwnProperty.call(doc.items,sku)){
@@ -12806,11 +12812,13 @@ function _adjHistCheckEntry(e,st,claimed){
     }
     const low=_adjErpLowDay(sku);
     const others=(idx.get(sku)||[]).filter(x=>x.type===t&&x.no!==e.no&&x.day>=low&&!claimed.has(e.dir+'|'+x.no+'|'+sku));
-    if(others.length){elsewhere++;lines.set(sku,{state:'elsewhere',others});}
-    else{missing++;lines.set(sku,{state:'missing'});}
+    if(!others.length){missing++;lines.set(sku,{state:'missing'});continue;}
+    const to=ADJUST_DOC_HISTORY_MOVED?others.filter(x=>x.day>=sentDay&&x.qty===_adjErpRound(r[1])):[];
+    if(to.length===1){moved++;if(!movedTo.includes(to[0].no))movedTo.push(to[0].no);lines.set(sku,{state:'moved',others:to});}
+    else{elsewhere++;lines.set(sku,{state:'elsewhere',others});}
   }
   if(matched*2<e.rows.length)return{state:'wrongno',matched,total:e.rows.length};
-  return{state:missing?'missing':diff?'diff':elsewhere?'elsewhere':'done',lines,matched,total:e.rows.length,missing,diff,elsewhere};
+  return{state:missing?'missing':diff?'diff':elsewhere?'elsewhere':moved?'moved':'done',lines,matched,total:e.rows.length,missing,diff,elsewhere,moved,movedTo};
 }
 // ผลตรวจของทุกเอกสารที่ Export จากแอปในรอบนี้ · null = ไม่ตรวจ (สวิตช์ปิด/ไม่มีสิทธิ์)
 function _adjHistCheck(){
@@ -12823,7 +12831,7 @@ function _adjHistCheck(){
     const c=_adjHistCheckEntry(e,st,claimed);byNo.set(e.no,c);
     if(c.missing){missing+=c.missing;missingDocs++;}
     if(c.state==='nodoc')nodoc++;                                   // ทั้งใบไม่อยู่ใน Report ที่ครอบเวลาส่งออกแล้ว (อาจยังไม่ได้นำเข้าเลย)
-    else if(c.state!=='done'&&c.state!=='missing'&&c.state!=='noreport')other++;
+    else if(c.state!=='done'&&c.state!=='moved'&&c.state!=='missing'&&c.state!=='noreport')other++;
   }
   return {st,byNo,missing,missingDocs,nodoc,other,docs:entries.length};
 }
@@ -12902,7 +12910,8 @@ function _adjHistLineHtml(e,l){
   if(l.state==='ok')return '<span style="color:var(--green);font-weight:700;">✅ ตรง</span>';
   if(l.state==='qty')return `<span style="color:var(--yellow);font-weight:700;">⚠️ ใน ProMaxx ${_adjErpEsc(l.got)}</span>`;
   if(l.state==='missing')return '<span style="color:var(--red);font-weight:700;">❌ ไม่อยู่ใน ProMaxx</span>';
-  return `<span style="color:var(--yellow);font-weight:700;">↪ อยู่ในใบ</span><br>`+l.others.map(x=>`<span style="white-space:nowrap;">${_adjErpEsc(x.no)} (${_adjErpEsc(x.qty)} · ${_adjErpEsc(_adjErpFmtAt(x.at))})</span>`).join('<br>');
+  const moved=l.state==='moved';
+  return `<span style="color:var(${moved?'--accent':'--yellow'});font-weight:700;">${moved?'↪ ย้ายเลขที่เอกสาร':'↪ อยู่ในใบ'}</span><br>`+l.others.map(x=>`<span style="white-space:nowrap;">${_adjErpEsc(x.no)} (${_adjErpEsc(x.qty)} · ${_adjErpEsc(_adjErpFmtAt(x.at))})</span>`).join('<br>');
 }
 function openAdjHistPopup(){
   if(!_adjHistEnabled())return;
@@ -12954,7 +12963,9 @@ function _adjHistRowHtml(e,key,past,check){
     const c=past||e.src==='erp'?null:check&&check.byNo.get(e.no)||null;
     const stKey=_adjHistStatus(e,c);
     const st=ADJ_HIST_STATUS_UI[past&&stKey==='none'?'past':stKey]||ADJ_HIST_STATUS_UI.none;
-    const stText=st.count&&c?`${st.text} ${c[st.count]}`:st.text;
+    const movedTo=stKey==='moved'&&c?c.movedTo:null;   // Status ของใบที่ย้ายแล้ว = เลขที่เอกสารใหม่ (หลายใบ = ใบแรก +N · ครบทุกใบใน tooltip)
+    const stText=movedTo?`${st.text} ${esc(movedTo[0])}${movedTo.length>1?` +${movedTo.length-1}`:''}`:st.count&&c?`${st.text} ${c[st.count]}`:st.text;
+    const stTitle=movedTo?` title="${esc('ย้ายเลขที่เอกสารไป '+movedTo.join(', '))}"`:'';
     const open=_adjHistExpanded.has(key);
     const dirCol=e.dir==='irps'?'var(--green)':'var(--red)';
     const armed=!past&&_adjHistUndoArm===e.no;
@@ -12964,7 +12975,7 @@ function _adjHistRowHtml(e,key,past,check){
       ?`<button type="button" data-no="${n}" onclick="event.stopPropagation();undoAdjHistEntry(this.dataset.no)" style="${btn}border:none;background:var(--red);color:#fff;">${erp?'ยืนยันลบ':'ยืนยันคืน'}</button> <button type="button" data-no="${n}" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-weight:600;">ไม่</button>`
         +(erp
           ?`<div style="font-size:0.66rem;font-weight:400;color:var(--text3);margin-top:4px;white-space:normal;max-width:230px;margin-left:auto;">ลบเฉพาะรายการในประวัตินี้ — ไม่กระทบใบปรับปรุงสินค้าและตาราง 📦</div>`
-          :`<div style="font-size:0.66rem;font-weight:400;color:var(--red);margin-top:4px;white-space:normal;max-width:230px;margin-left:auto;">${c&&c.matched?`ใบนี้อยู่ใน ProMaxx แล้ว ${c.matched} จาก ${c.total} บรรทัด — คืนแล้วส่งซ้ำจะปรับสต็อกซ้ำ`:'นำเข้าแล้ว การส่งซ้ำจะปรับสต็อกซ้ำ'}</div>`)
+          :`<div style="font-size:0.66rem;font-weight:400;color:var(--red);margin-top:4px;white-space:normal;max-width:230px;margin-left:auto;">${c&&c.matched?`ใบนี้อยู่ใน ProMaxx แล้ว ${c.matched+(c.moved||0)} จาก ${c.total} บรรทัด — คืนแล้วส่งซ้ำจะปรับสต็อกซ้ำ`:'นำเข้าแล้ว การส่งซ้ำจะปรับสต็อกซ้ำ'}</div>`)
       :(erp
         ?`<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ (ไม่กระทบใบปรับปรุงสินค้าและตาราง 📦)" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);">🗑 ลบ</button>`
         :`<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ แล้วรายการกลับมาที่ตาราง 📦" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);">↩ คืนรายการ</button>`);
@@ -12977,7 +12988,7 @@ function _adjHistRowHtml(e,key,past,check){
       +`<td style="white-space:nowrap;color:var(--text2);">${esc(_adjHistFmtAt(e.at))}</td>`
       +byCell
       +`<td style="text-align:center;">${e.rows.length}</td>`
-      +`<td style="text-align:center;"><span style="display:inline-block;padding:2px 10px;border-radius:10px;font-size:0.72rem;font-weight:700;white-space:nowrap;color:${st.color};background:${st.bg};">${stText}</span></td>`
+      +`<td style="text-align:center;"><span${stTitle} style="display:inline-block;padding:2px 10px;border-radius:10px;font-size:0.72rem;font-weight:700;white-space:nowrap;color:${st.color};background:${st.bg};">${stText}</span></td>`
       +`<td style="text-align:right;">${undo}</td></tr>`;
     if(open){
       // หน่วย (26 ธ.ค. 2026 · ผู้ใช้สั่ง — ไว้เทียบกับช่องหน่วยของใบใน ProMaxx): "จำนวน" เป็นหน่วยเล็กสุดทุกใบ รวมใบเก่าที่ส่งด้วย SKU และใบนำเข้า (BASEQUANTITY) จึงใช้ _svUnit
