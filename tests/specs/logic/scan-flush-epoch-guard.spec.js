@@ -47,7 +47,11 @@ const INSTALL = () => {
       delete(ref) { fk.txDeletes.push(ref.path); pending.push({ t: 'delete', path: ref.path }); },
     };
   };
-  _db = { batch: newBatch, runTransaction: async (fn) => {
+  // SCAN_ROUND_GATE อ่านเลขรอบจาก session doc บน server ก่อนส่ง batch — ค่าถูกจับตอนเรียก get()
+  fk.serverEpoch = 'E1';
+  const sessionRef = { get: async () => { const e = fk.serverEpoch; return { exists: true, data: () => ({ session_data_json: JSON.stringify({ countResetAt: e }) }) }; } };
+  fk.waitBatch = async () => { for (let i = 0; i < 200 && !fk.batches.length; i++) await new Promise((r) => setTimeout(r, 0)); };
+  _db = { collection: () => ({ doc: () => sessionRef }), batch: newBatch, runTransaction: async (fn) => {
     const n = ++fk.txCount; const tx = newTx(n); const r = await fn(tx);
     for (const w of tx.pending) { if (w.t === 'delete') fk.server.delete(w.path); else fk.server.set(w.path, w.data); }
     if (fk.afterTx) fk.afterTx(n);
@@ -59,7 +63,7 @@ const INSTALL = () => {
   _dirtySkus.clear(); _scanItemInFlight.clear(); _scanItemRev.clear(); _scanItemSynced.clear(); state.scanData.clear();
   // รับรอบใหม่เหมือน _applyCloudSessionMeta: ป้ายรอบ + local เป็น pending + ล้าง rev/synced/dirty/inflight
   fk.adoptNewEpoch = (e) => {
-    _countResetAt = e; _resetLocalScanDataToPending();
+    fk.serverEpoch = e; _countResetAt = e; _resetLocalScanDataToPending();
     _scanItemRev.clear(); _scanItemSynced.clear(); _dirtySkus.clear(); _scanItemInFlight.clear(); _scanItemFailStreak = 0; _scanItemBackoffUntil = 0;
   };
   // item ที่ยืนยันแล้วของรอบเก่า (เนื้อหา 25 ก.ย. อ้าง op เก่า) จำนวน n ใบ ทั้งหมด mark dirty
@@ -91,7 +95,8 @@ const run = (page, body, { epoch = true, ghost = true, branch = 'WH' } = {}) => 
 const STRADDLE = async () => {
   __fk.seedConfirmed(1000);
   __fk.gate(1);                       // commit ชุดแรกค้าง (เน็ตสะดุด/เครื่องหลับ)
-  const flushP = _flushDirtySkus();   // ชุดที่ 1 (450) ถูกสร้างแล้วด้วยรอบ E1 · ค้างรอ commit
+  const flushP = _flushDirtySkus();
+  await __fk.waitBatch();             // ชุดที่ 1 (450) ถูกสร้างแล้วด้วยรอบ E1 · ค้างรอ commit
   __fk.adoptNewEpoch('E2');           // ระหว่างรอ: เครื่องนี้รับรอบใหม่
   __fk.gates[1].resolve();
   await flushP;
@@ -101,10 +106,18 @@ const STRADDLE_ERROR = async () => {
   __fk.seedConfirmed(1000);
   __fk.gate(1); __fk.failBatch = 1;   // ชุดแรกล้ม (หลังรอบเปลี่ยน)
   const flushP = _flushDirtySkus();
+  await __fk.waitBatch();
   __fk.adoptNewEpoch('E2');
   __fk.gates[1].resolve();
   await flushP;
   return { batches: __fk.batches.length, written: __fk.written.length, dirty: _dirtySkus.size, drops: __fk.dropWarns() };
+};
+const STRADDLE_GATE_READ = async () => {
+  __fk.seedConfirmed(1000);
+  const flushP = _flushDirtySkus();   // ค้างที่ด่านรอบนับ (อ่าน server ได้ E1) · ยังไม่มี batch
+  __fk.adoptNewEpoch('E2');
+  await flushP;
+  return { batches: __fk.batches.length, byEpoch: __fk.hist('countResetAt'), dirty: _dirtySkus.size, drops: __fk.dropWarns() };
 };
 const SCANNING_STRADDLE = async () => {
   state.scanData.set('S-1', { countedQty: 2, status: 'scanning', retries: 0, scans: [], timestamp: '2026-10-07 08:50:00', scannedBy: 'ตั๋ง', auditor: '' });
@@ -162,6 +175,17 @@ test('★ ชุดแรกล้มหลังรอบเปลี่ยน 
   expect(on.drops[0]).toContain('ทิ้ง 1000 รายการ');      // 450 ที่ requeue จากชุดแรกที่ล้ม + 550 ที่ยังไม่ได้สร้าง
   const off = await run(app.page, STRADDLE_ERROR, { epoch: false });
   expect(off).toMatchObject({ batches: 1, written: 0, dirty: 1000 });   // เดิม: SKU ของรอบเก่ากลับเข้า dirty หลังรับรอบใหม่
+  await closeApp(app);
+});
+
+test('★ รอบเปลี่ยนระหว่างรอด่านรอบนับอ่าน server → ไม่สร้างชุดแรกเลย · ปิด EPOCH_GUARD = เขียน 1,000 ใบด้วยป้ายรอบใหม่ (ด่านอ่านรอบอย่างเดียวกันช่องนี้ไม่ได้)', async ({ browser }) => {
+  const app = await bootBare(browser);
+  const on = await run(app.page, STRADDLE_GATE_READ, { epoch: true });
+  expect(on).toMatchObject({ batches: 0, byEpoch: {}, dirty: 0 });
+  expect(on.drops).toHaveLength(1);
+  expect(on.drops[0]).toContain('ทิ้ง 1000 รายการ');
+  const off = await run(app.page, STRADDLE_GATE_READ, { epoch: false });
+  expect(off).toMatchObject({ batches: 3, byEpoch: { E2: 1000 } });
   await closeApp(app);
 });
 

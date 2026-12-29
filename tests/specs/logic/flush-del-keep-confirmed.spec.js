@@ -50,7 +50,10 @@ const INSTALL = () => {
   };
   // เหมือน Firestore client: เอกสารที่อ่านถูกแก้ก่อน commit → ทำ callback ใหม่ทั้งก้อน (สูงสุด 5 รอบ) · pending ของรอบที่ชนถูกทิ้ง
   fk.setServer = (path, data) => { fk.server.set(path, data); fk.ver[path] = (fk.ver[path] || 0) + 1; };
-  const intentRef = path => ({ path, id: path.split('/').pop(), collection: c => ({ doc: id => intentRef(path + '/' + c + '/' + id) }) });
+  // SCAN_ROUND_GATE อ่านเลขรอบจาก session doc บน server ก่อนส่ง batch — ค่าถูกจับตอนเรียก get()
+  fk.serverEpoch = 'E1';
+  const sessionGet = async () => { const e = fk.serverEpoch; return { exists: true, data: () => ({ session_data_json: JSON.stringify({ countResetAt: e }) }) }; };
+  const intentRef = path => ({ path, id: path.split('/').pop(), get: sessionGet, collection: c => ({ doc: id => intentRef(path + '/' + c + '/' + id) }) });
   _db = { collection: c => ({ doc: id => intentRef(c + '/' + id) }), batch: newBatch, runTransaction: async (fn) => {
     fk.txCount++; if (fk.failFrom && fk.txCount >= fk.failFrom) fk.failTx = true;
     for (let attempt = 1; attempt <= 5; attempt++) {
@@ -70,7 +73,7 @@ const INSTALL = () => {
   clearTimeout(_scanItemFlushTimer); _scanItemFlushTimer = null; _scanItemFailStreak = 0; _scanItemBackoffUntil = 0;
   // รับรอบใหม่เหมือน _applyCloudSessionMeta: ป้ายรอบ + local เป็น pending + ล้าง rev/synced/dirty/inflight
   fk.adoptNewEpoch = (e) => {
-    _countResetAt = e; _resetLocalScanDataToPending();
+    fk.serverEpoch = e; _countResetAt = e; _resetLocalScanDataToPending();
     _scanItemRev.clear(); _scanItemSynced.clear(); _dirtySkus.clear(); _scanItemInFlight.clear(); _scanItemFailStreak = 0; _scanItemBackoffUntil = 0;
   };
   // สภาพที่ resetStaleScanningItems() ทิ้งไว้: pending + firstScanAt เดิมค้าง (ไม่ถูกล้าง) · เคยซิงก์แล้ว (rev/synced มีค่า) · mark dirty เหมือน _reconcileScanItems
@@ -213,7 +216,7 @@ test('★ ผลที่ Confirm แล้ว (Pass · Stock Adj ตรง · a
   await closeApp(app);
 });
 
-test('★ ปิดสวิตช์ = บั๊กเดิมกลับมาเป๊ะ (canary): batch.delete ผล Confirm ทั้งหมด · ไม่อ่าน server · ไม่รับค่าเข้าเครื่อง', async ({ browser }) => {
+test('★ ปิดสวิตช์ = บั๊กเดิมกลับมาเป๊ะ (canary): batch.delete ผล Confirm ทั้งหมด · ไม่อ่านเอกสาร item บน server · ไม่รับค่าเข้าเครื่อง', async ({ browser }) => {
   const app = await bootBare(browser);
   const r = await run(app.page, KEEP, { guard: false });
   expect(r.txCount).toBe(0);                                                   // ไม่มี transaction อ่านก่อนลบ
