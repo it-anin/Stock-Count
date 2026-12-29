@@ -13078,7 +13078,7 @@ function _adjHistRowHtml(e,key,past,check){
     const prevHtml=last
       ?`<div class="adj-hist-prev" title="${esc([...e.prev].reverse().map(p=>`เดิม ${p.no} · แก้โดย ${p.by||'—'} · ${_adjHistFmtAt(p.at)}`).join('\n'))}" style="font-size:0.66rem;font-weight:400;color:var(--text3);line-height:1.4;">เดิม ${esc(last.no)}<br>${esc(last.by||'—')} · ${esc(_adjHistFmtAt(last.at))}</div>`:'';
     const editBtn=ren&&!past&&!erp
-      ?`<button type="button" data-no="${n}" title="แก้เลขที่เอกสาร (ยกเลิกใบใน ProMaxx แล้วนำเข้าใหม่ หรือพิมพ์เลขผิด)" onclick="event.stopPropagation();openAdjHistRenameModal(this.dataset.no)" style="${btn}border:1px solid rgba(106,60,181,0.35);background:rgba(155,93,229,0.08);color:#6a3cb5;margin-right:6px;">✏️ แก้เลข</button>`:'';
+      ?`<button type="button" data-no="${n}" title="แก้เลขที่เอกสาร (ยกเลิกใบใน ProMaxx แล้วนำเข้าใหม่ หรือพิมพ์เลขผิด)" onclick="event.stopPropagation();openAdjHistRenameModal(this.dataset.no)" style="${btn}white-space:nowrap;border:1px solid rgba(106,60,181,0.35);background:rgba(155,93,229,0.08);color:#6a3cb5;">✏️ แก้เลข</button>`:'';
     const undo=past?'':armed
       ?`<button type="button" data-no="${n}" onclick="event.stopPropagation();undoAdjHistEntry(this.dataset.no)" style="${btn}border:none;background:var(--red);color:#fff;">${erp?'ยืนยันลบ':'ยืนยันคืน'}</button> <button type="button" data-no="${n}" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-weight:600;">ไม่</button>`
         +(erp
@@ -13086,7 +13086,7 @@ function _adjHistRowHtml(e,key,past,check){
           :`<div style="font-size:0.66rem;font-weight:400;color:var(--red);margin-top:4px;white-space:normal;max-width:230px;margin-left:auto;">${c&&c.matched?`ใบนี้อยู่ใน ProMaxx แล้ว ${c.matched+(c.moved||0)} จาก ${c.total} บรรทัด — คืนแล้วส่งซ้ำจะปรับสต็อกซ้ำ`:'นำเข้าแล้ว การส่งซ้ำจะปรับสต็อกซ้ำ'}</div>`)
       :(erp
         ?`<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ (ไม่กระทบใบปรับปรุงสินค้าและตาราง 📦)" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);">🗑 ลบ</button>`
-        :`<span style="white-space:nowrap;">${editBtn}<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ แล้วรายการกลับมาที่ตาราง 📦" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}border:1px solid var(--border);background:var(--surface2);color:var(--text2);">↩ คืนรายการ</button></span>`);
+        :`<div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 6px;">${editBtn}<button type="button" data-no="${n}" title="ลบเอกสารนี้ออกจากประวัติ แล้วรายการกลับมาที่ตาราง 📦" onclick="event.stopPropagation();armAdjHistUndo(this.dataset.no)" style="${btn}white-space:nowrap;border:1px solid var(--border);background:var(--surface2);color:var(--text2);">↩ คืนรายการ</button></div>`);   // ที่ไม่พอ (เช่น Status เป็นเลขเอกสารใหม่ยาว) = เรียงสองบรรทัด ไม่ให้ตารางล้นที่ 960px
     const byCell=erp
       ?`<td title="${esc(`นำเข้า Report${e.impBy?' โดย '+e.impBy:''}${e.impAt?' · '+_adjHistFmtAt(e.impAt):''}${e.file?' · ไฟล์ '+e.file:''}`)}" style="white-space:nowrap;color:var(--text2);">📥 Report</td>`
       :`<td>${esc(e.by||'—')}</td>`;
