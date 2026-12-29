@@ -98,13 +98,13 @@ test('★ บรรทัดหาย: Status "ขาด 1" · แถบสร�
   let d = await detail(app.page);
   expect(d.head[d.head.length - 1]).toBe('ใน ProMaxx');
   expect(d.rows).toEqual([['101250', '✅ ตรง'], ['101318', '✅ ตรง'], ['101367', '❌ ไม่อยู่ใน ProMaxx'], ['200069', '✅ ตรง']]);
-  expect(d.buttons).toEqual(['⬇️ ไฟล์เฉพาะที่ขาด (1)']);
+  expect(d.buttons).toEqual(['⬇️ ดาวน์โหลด SKU นี้ (1)']);
   // กดครั้งแรก = ยังไม่ดาวน์โหลด
   await press(app.page, '⬇️');
   expect((await detail(app.page)).buttons).toEqual(['ยืนยันดาวน์โหลด', 'ไม่']);
   expect(await files(app.page)).toEqual([]);
   await press(app.page, 'ไม่');
-  expect((await detail(app.page)).buttons).toEqual(['⬇️ ไฟล์เฉพาะที่ขาด (1)']);
+  expect((await detail(app.page)).buttons).toEqual(['⬇️ ดาวน์โหลด SKU นี้ (1)']);
   await press(app.page, '⬇️');
   await press(app.page, 'ยืนยันดาวน์โหลด');
   expect((await files(app.page))[0]).toMatch(/^stockadj_ords_ORDSBY055_missing_\d{2}-\d{2}-\d{4}\.txt$/);
@@ -165,7 +165,7 @@ test('★ สินค้าไปอยู่ใบอื่น (คีย์�
   await open(app.page, 'ORDSBY001');
   const d = await detail(app.page);
   expect(d.rows.slice(0, 4)).toEqual([['A', '↪ ย้ายเลขที่เอกสารORDSBY081 (2 · 12/10 09:00)'], ['B', '❌ ไม่อยู่ใน ProMaxx'], ['C', '❌ ไม่อยู่ใน ProMaxx'], ['D', '❌ ไม่อยู่ใน ProMaxx']]);
-  expect(d.buttons).toEqual(['⬇️ ไฟล์เฉพาะที่ขาด (3)']);
+  expect(d.buttons).toEqual(['⬇️ ดาวน์โหลด SKU นี้ (3)']);
   await press(app.page, '⬇️'); await press(app.page, 'ยืนยันดาวน์โหลด');
   expect((await lastText(app.page)).trim().split('\r\n').map((l) => l.split('\t')[0])).toEqual(['88B', '88C', '88D']);   // ⛔ A ต้องไม่อยู่ในไฟล์
   await closeApp(app);
