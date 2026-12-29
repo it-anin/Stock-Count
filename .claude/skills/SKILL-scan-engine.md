@@ -445,12 +445,18 @@ Shared function ใช้โดย `pullFromCloud()` และ `startScanSession
 **ต้องเรียก `syncToFirestore(true)` ก่อน `rebuildMaps()`** — ขณะที่ scanData ยังว่าง
 ถ้าสลับ: `rebuildMaps()` จะ broadcast `pending` ทั้ง catalog ขึ้น cloud ก่อน → ด่านกัน resurrection เสีย
 
-ต้องลบ master doc `${branch}_r01` ด้วย (ไม่ลบ `_r05`):
-```js
-await db.doc(getSessionId()+'_r01').delete(); // หลัง syncToFirestore(true)
-```
-⚠️ **ยกเว้น WH (15 ต.ค. 2026 · `WH_KEEP_R01_ON_NEW_COUNT`):** ไม่ลบ `WH_r01` — เปลี่ยนเป็น `update()` เคลียร์เฉพาะ field R16 (`r16Loaded/UploadedAt/DetailVersion` + `r16_103*` — ชุดเดียวกับที่บอทเขียนทุกเช้า) แล้วคง R01 ไว้ทั้ง Cloud และในเครื่อง · เครื่องที่รับ epoch ใหม่ต้องไม่ล้าง R01 ด้วย → **5 จุดรับ epoch ใหม่เรียก `_resetLocalR01OnNewEpoch()` ไม่ใช่ `_resetLocalR01ToEmpty()`** (`_applyCloudSessionMeta` · `syncToFirestore` v1 · `_syncSessionMetaToFirestore` · `_applyCloudScanData` v1 · `restoreFromFirestore`) · ⛔ listener ที่เจอ doc R01 ถูกลบจริงยังเรียก `_resetLocalR01ToEmpty()` ตรงๆ · รายละเอียด/ข้อห้าม/ทางถอย: CLAUDE.md §WH เริ่มนับใหม่ไม่ล้าง R01
-⚠️ **และสาขายา SRC/KKL/SSS (28 ต.ค. 2026 · `PHARMACY_KEEP_R01_ON_NEW_COUNT`):** ใช้โค้ดชุดเดียวกัน — ตัวตัดสินกลาง `_keepsR01OnNewCount()` (เดิม `_whKeepsR01OnNewCount`) ครอบทั้ง WH และสาขายา ⇒ `_keepR01` ใน `startNewCount` + `_resetLocalR01OnNewEpoch()` ตามสวิตช์ของแต่ละฝั่ง · **ต่างจาก WH ข้อเดียว: ห้ามรีเซ็ต `_r01BaselineAt`** ในโหมดคง R01 (ไม่งั้น baseline ถูก adopt ซ้ำ → โหลด R01 ซ้ำ + ล้าง R16 ฟรี) · `{branch}_adjlot` · `{branch}_pharmacy_audit_markers` ยังถูกลบเหมือนเดิม · รายละเอียด/ข้อห้าม/ทางถอย: CLAUDE.md §สาขายาเริ่มนับใหม่ไม่ล้าง R01
+**R01 ตอนเริ่มนับใหม่: ค่าเริ่มต้นคง R01 ของบอทไว้ทั้ง 4 สาขา** — ไม่ต้องอัพใหม่ · ตัวตัดสินกลาง `_keepsR01OnNewCount()` (เดิมชื่อ `_whKeepsR01OnNewCount`) เป็นจริงเมื่อ WH + `WH_KEEP_R01_ON_NEW_COUNT` (15 ต.ค. 2026) หรือ SRC/KKL/SSS + `PHARMACY_KEEP_R01_ON_NEW_COUNT` (28 ต.ค. 2026) · สวิตช์ทั้งสอง `true` · ปิดสวิตช์ (ทางถอย) = กลับไปลบ R01 แบบเดิมของฝั่งนั้น
+
+| | คง R01 (ค่าเริ่มต้น) | สวิตช์ปิด |
+|---|---|---|
+| master doc `{branch}_r01` | `update()` เคลียร์เฉพาะ field R16 (`r16Loaded`/`r16UploadedAt`/`r16DetailVersion` + `r16_103*` — ชุดเดียวกับที่บอทเขียนทุกเช้า) | `delete()` |
+| `state.r01Data` / `r01Version` / badge / เวลาอัป R01 | ไม่แตะ (เครื่องที่ยังไม่มี R01 ในหน่วยความจำ → `restoreMasterFromFirestore(true)` ก่อน `rebuildMaps()`) | ล้าง |
+| `_r01BaselineAt` (สาขายาเท่านั้น) | **ห้ามรีเซ็ต** (ไม่งั้น baseline ถูก adopt ซ้ำ → โหลด R01 ซ้ำ + ล้าง R16 ฟรี) | เซ็ตเป็น `''` |
+| เครื่องที่รับ epoch ใหม่จากเครื่องอื่น | `_resetLocalR01OnNewEpoch()` ไม่ล้าง | ล้าง |
+
+- ทั้งสองโหมดยังลบ `{branch}_adjlot` · สาขายาลบ `{branch}_pharmacy_audit_markers` · **ไม่แตะ `global_r05`**
+- หลังคง R01 มี toast บอกเวลา R01 ของบอท และเตือน ⚠️ เมื่อไม่ใช่ของวันนี้ (`_toastWhR01AfterReset()` — ใช้กับทั้ง WH และสาขายา · ถ้าล้างรอบเก่าไม่ครบจะขึ้นคำเตือนนั้นแทน) — ห้ามเอาออก ไม่งั้นรอบนับใช้ R01 เก่าแบบเงียบๆ
+- รายละเอียด/ข้อห้าม/ทางถอย: CLAUDE.md §WH เริ่มนับใหม่ไม่ล้าง R01 · §สาขายาเริ่มนับใหม่ไม่ล้าง R01
 
 **เศษรอบเก่าหลังเริ่มนับใหม่ (schema v2 · SRC ก.ย. 2026):**
 - `startNewCount()` เขียน epoch ใหม่ก่อน แล้วค่อยลบของรอบเก่า — เดิมลบแค่ `_prevEpoch` แบบ best-effort ไม่มีแถบความคืบหน้า **รีเฟรช/ปิดหน้าระหว่างนั้น = เศษรอบเก่าค้าง** (SRC 22 ก.ย.)
@@ -463,7 +469,9 @@ await db.doc(getSessionId()+'_r01').delete(); // หลัง syncToFirestore(tr
 - ล้างเศษที่ค้างบน cloud: `tools/cleanup-stale-round-items.js` (dry-run ก่อนเสมอ) · ไล่อาการ: `tools/diagnose-reset-resurrect.js` · เทส: `tests/specs/e2e/stale-round-resurrect.spec.js`
 - เกณฑ์ "ของรอบเก่าที่ถูกเขียนกลับ" ต้องใช้ค่าที่**ใหม่กว่า**ระหว่าง `firstScanAt`/`timestamp` — ✕ ไม่ล้าง `firstScanAt`
 
-**R01 cross-device sync ตอนเริ่มนับใหม่ (แก้แล้ว มิ.ย. 2026):** `startNewCount()` ล้าง `state.r01Data`+badge+timestamp **เฉพาะเครื่องที่กดปุ่ม** เครื่องอื่นรอผ่าน `_r01BaselineAt` (`startNewCount` เซ็ตเป็น `''` ไม่ใช่ timestamp ใหม่กว่า → เครื่องอื่นเทียบ `>` แล้วเห็นว่า "ไม่ใหม่กว่า" เลยไม่ sync ตาม) — เกาะ `_resetLocalR01ToEmpty()` เข้ากับ epoch `countResetAt` (ตัวเดียวกับที่รีเซ็ต scanData) แทน เพราะเดินหน้าทางเดียวจริงเสมอ เรียกคู่กับ `_resetLocalScanDataToPending()` ทุกจุด (`syncToFirestore`, `_applyCloudScanData`, `restoreFromFirestore`)
+**R01 ข้ามเครื่องตอนเริ่มนับใหม่:** ใช้ `_r01BaselineAt` บอกเครื่องอื่นไม่ได้ (โหมดล้าง R01 เซ็ตเป็น `''` จึงไม่ "ใหม่กว่า" ของเดิม ส่วนโหมดคง R01 ก็ไม่ขยับไปข้างหน้า) → เกาะ epoch `countResetAt` ซึ่งเดินหน้าทางเดียวเสมอ · จุดรับ epoch ใหม่ 5 จุด (`_applyCloudSessionMeta` · `syncToFirestore` v1 · `_syncSessionMetaToFirestore` · `_applyCloudScanData` v1 · `restoreFromFirestore`) เรียก `_resetLocalScanDataToPending()` คู่กับ `_resetLocalR01OnNewEpoch()` ซึ่งล้าง R01 เฉพาะเมื่อ `_keepsR01OnNewCount()` เป็นเท็จ
+- ⛔ จุดรับ epoch ใหม่ที่เพิ่มในอนาคตต้องเรียก `_resetLocalR01OnNewEpoch()` ไม่ใช่ `_resetLocalR01ToEmpty()` (ไม่งั้น WH/สาขายาที่คง R01 จะเห็น R01 ว่างจนกว่า reload เพราะ Cloud ไม่ได้ลบ)
+- ⛔ listener ที่เจอ doc R01 **ถูกลบจริง** ยังต้องเรียก `_resetLocalR01ToEmpty()` ตรงๆ
 
 ---
 
