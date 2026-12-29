@@ -6,7 +6,7 @@ const { test, expect, bootBare, closeApp } = require('../../lib/hooks');
 const STUCK = 'error|บันทึก Cloud ไม่ได้ — เครื่องนี้ยังโหลดข้อมูลสาขาไม่ครบ · เช็กเน็ตแล้วเปิดหน้าใหม่ · ห้ามล้างข้อมูล';
 const size = (kb) => `error|บันทึก Cloud ไม่ได้ — ข้อมูลเกินขีดจำกัด (${kb} KB) · ห้ามล้างข้อมูล แจ้งผู้ดูแลทันที`;
 
-// เรียก syncToFirestore() จริง โดยฐานข้อมูลปลอมอ่านไม่ได้ (ออฟไลน์) และปฏิเสธการเขียนด้วย err ที่กำหนด
+// เรียก syncToFirestore() จริง โดยฐานข้อมูลปลอมปฏิเสธการเขียนด้วย err ที่กำหนด
 async function syncAndCapture(page, { schema, skus, code, message }) {
   return page.evaluate(async ({ schema, skus, code, message }) => {
     const toasts = [];
@@ -22,7 +22,8 @@ async function syncAndCapture(page, { schema, skus, code, message }) {
     // schema v2 ส่งแค่ metadata — ทำให้ใหญ่ด้วย unknownScans เพื่อทดสอบ "ใหญ่เกินจริง"
     if (schema === 2) state.unknownScans = Array.from({ length: skus }, () => ({ barcode: 'x'.repeat(300) }));
     const ref = {
-      get: async () => { throw new Error('Failed to get document because the client is offline.'); },
+      // v1: อ่านไม่ได้ (สภาพของเครื่องที่ติด) · v2: ต้องอ่านรอบได้ก่อนจึงจะเขียน (SCAN_ROUND_GATE)
+      get: async () => { if (schema === 1) throw new Error('Failed to get document because the client is offline.'); return { exists: false }; },
       set: async () => { throw Object.assign(new Error(message), { code }); },
     };
     _db = { collection: () => ({ doc: () => ref }) };

@@ -2427,6 +2427,8 @@ async function _writePharmacyAuditMarkers(markers){
   const epoch=_countResetAt||'';const branch=currentBranch;const ref=getPharmacyAuditMarkerRef(branch);
   const items=await _db.runTransaction(async tx=>{
     const snap=await tx.get(ref);const old=snap.exists?(snap.data()||{}):{};
+    // SCAN_ROUND_GATE: marker บน Cloud เป็นของรอบใหม่กว่า = เครื่องนี้ถือรอบเก่า ห้ามทับ (เดิมถือว่าว่างแล้วเขียนทับทั้งชุด)
+    if(SCAN_ROUND_GATE&&String(old.countResetAt||'')>epoch)throw new Error('มีการเริ่มนับใหม่จากเครื่องอื่น — เปิดหน้าใหม่ก่อน');
     const next=(old.countResetAt||'')===epoch?{...(old.items||{})}:{};
     for(const incoming of markers){
       if(!incoming?.sku)continue;
@@ -3869,6 +3871,7 @@ async function selectBranch(branch){
     saveSession();
     await syncToFirestore();
   }
+  clearTimeout(_roundRetryTimer);   // SCAN_ROUND_GATE: การลองส่งใหม่ของสาขาเดิมห้ามไปทำงานตอนสลับสาขา
   currentBranch=branch;
   // localStorage เต็มจนไม่เหลือที่ = setItem โยน QuotaExceededError → เดิมหน้าเลือกสาขาค้าง (modal ไม่ปิด) · จำสาขาไม่ได้ไม่เป็นไร ต้องเข้าสาขาต่อได้
   try{localStorage.setItem('selectedBranch',branch);}catch(e){console.warn('[selectBranch] จำสาขาที่เลือกไม่ได้ (localStorage):',e&&e.name);}
@@ -4733,6 +4736,26 @@ const SCAN_ITEM_CONTENDED_PER_FLUSH=25;
 // rollback = ตั้ง false แล้ว deploy · let เพื่อให้เทสสลับเทียบได้
 let SCAN_FLUSH_EPOCH_GUARD=true;
 function _flushEpochMoved(epoch){return SCAN_FLUSH_EPOCH_GUARD&&(_countResetAt||'')!==epoch;}
+// SCAN_ROUND_GATE (29 ธ.ค. 2026 · ผู้ใช้อนุมัติ "แค่ด่านกันเขียน"): ยังอ่านเลขรอบ (countResetAt) จาก server ไม่สำเร็จ = ห้ามเขียนทับ
+//   เครื่องที่ถือข้อมูลรอบเก่า (เปิดตอนออฟไลน์ · เน็ตหลุดระหว่างมีคนเริ่มนับใหม่) เคยทับ item ที่ Confirm แล้ว และดันเลขรอบของสาขาถอยหลัง
+//   ด่านอยู่ที่: _syncSessionMetaToFirestore (อ่านรอบก่อนส่งทุกอย่าง) · การเขียนตรง (batch) ใน _flushDirtySkus · _writePharmacyAuditMarkers
+//   transaction เดิม (scanning · ลบของสาขายา) เทียบรอบบน server เองอยู่แล้ว
+// rollback = ตั้ง false แล้ว deploy · let เพื่อให้เทสสลับเทียบได้
+let SCAN_ROUND_GATE=true;
+let ROUND_GATE_RETRY_MS=15000;
+let _roundRetryTimer=null;
+// อ่านไม่ได้ (ออฟไลน์/ล้ม) = throw → ผู้เรียกห้ามเขียน · ห้ามใช้ค่าจาก cache · เอกสารเสีย = null (เขียนต่อได้เหมือนเดิม)
+async function _readSessionFromServer(){
+  const doc=await _db.collection('stock_sessions').doc(getSessionId()).get({source:'server'});
+  try{return _parseSessionSnapshot(doc);}catch(e){console.warn('[round gate] session doc อ่านเนื้อหาไม่ออก:',e.message);return null;}
+}
+// เจอรอบใหม่กว่าตอนกำลังจะเขียน → รับรอบใหม่แบบเดียวกับ session listener (ของในเครื่องเป็นของรอบเก่าทั้งหมด)
+function _adoptNewerRound(s){
+  _applyCloudSessionMeta(s);
+  saveSession();
+  if(!_listCleared){rebuildScanListMap(true);renderScanList();}
+  invalidatePopupRowsCache();updateStats();renderTable();updateConfirmBtn();
+}
 // WH_GHOST_OP_CHECK (ต.ค. 2026 · ต่อจากข้างบน): เอกสารที่ผูก op (whCountOpId/whRecheckOpId) นับเป็น "Confirm แล้ว" ได้ก็ต่อเมื่อ op นั้น committed จริงในรอบนี้
 //   ตัวอ่านฝั่ง Desktop/listener ใช้กติกานี้อยู่แล้ว (ด่าน whOpId — ข้าม item ที่ op ไม่อยู่ใน _whCommittedOps) แต่ _writeScanningItem เดิมเชื่อ status อย่างเดียว:
 //   PDA สแกน SKU ที่มีผีบน Cloud → transaction เห็น "pass ในรอบนี้" → รับเป็น Pass (abort:'confirmed') ทั้งที่ Desktop ไม่เห็นผลนั้น
@@ -4844,6 +4867,19 @@ async function _flushDirtySkus(){
       }
       if(sd.status==='scanning')contended.push(sku);
       else plain.push({sku,sd});
+    }
+    // SCAN_ROUND_GATE: batch ด้านล่างทับเอกสารตรงๆ โดยไม่ดูของบน Cloud → อ่านเลขรอบจาก server ก่อน
+    // อ่านไม่ได้ = ไม่เขียน (sawError → requeue ทุกตัว) · รอบใหม่กว่า = ของชุดนี้เป็นของรอบเก่า ทิ้งทั้งหมด
+    if(SCAN_ROUND_GATE&&plain.length){
+      let server=null;
+      try{server=await _readSessionFromServer();}
+      catch(e){sawError=true;console.warn('[round gate]',e.code||e.message);}
+      const round=String(server?.countResetAt||'');
+      if(round>epoch){
+        epochDropped=skus.length;
+        if(round>(_countResetAt||''))_adoptNewerRound(server);
+        return;   // finally ด้านล่างยังรัน
+      }
     }
     for(let i=0;i<plain.length;i+=SCAN_ITEM_BATCH_SIZE){
       const jobs=plain.slice(i,i+SCAN_ITEM_BATCH_SIZE);
@@ -8569,14 +8605,29 @@ function _reportSyncError(e,json,legacyBlob=false){
 }
 
 // v2: เขียนเฉพาะ metadata — ไม่มี scanData/scanListMap จึงไม่ต้อง read-modify-write และไม่ชนเพดาน 1 MiB
-// ก่อนเขียนต้อง reconcile + flush items ก่อน เพื่อให้ caller เดิมที่แก้ scanData แล้วเรียก syncToFirestore()
-// (runStaleGuard, WH confirm, admin flows) ยังได้ผลเหมือนเดิมโดยไม่ต้องแก้ทีละจุด
+// ก่อนเขียน metadata ต้อง reconcile + flush items ก่อน เพื่อให้ caller เดิมที่แก้ scanData แล้วเรียก syncToFirestore()
+// (runStaleGuard, WH confirm, admin flows) ยังได้ผลเหมือนเดิมโดยไม่ต้องแก้ทีละจุด · SCAN_ROUND_GATE: ทั้งหมดนี้ทำหลังอ่านรอบจาก server สำเร็จ
 async function _syncSessionMetaToFirestore(ref){
-  _reconcileScanItems();
-  if(_dirtySkus.size){clearTimeout(_scanItemFlushTimer);_scanItemFlushTimer=null;await _flushDirtySkus();}
+  const pushItems=async()=>{
+    _reconcileScanItems();
+    if(_dirtySkus.size){clearTimeout(_scanItemFlushTimer);_scanItemFlushTimer=null;await _flushDirtySkus();}
+  };
+  if(!SCAN_ROUND_GATE)await pushItems();   // ลำดับเดิม (ส่ง items ก่อนอ่านรอบ)
+  // SCAN_ROUND_GATE: อ่านรอบจาก server "ก่อน" ส่งอะไรทั้งนั้น · อ่านไม่ได้ = ไม่เขียนทั้ง items และ session doc
+  let existing=null;
+  try{existing=await ref.get(SCAN_ROUND_GATE?{source:'server'}:{});}
+  catch(e){
+    if(SCAN_ROUND_GATE){
+      document.getElementById('dbStatus').textContent='Sync Error';
+      console.warn('[round gate] อ่านรอบนับจาก Cloud ไม่ได้ — ยังไม่เขียน:',e.code||e.message);
+      _reconcileScanItems();   // จดรายการที่ต้องส่งไว้ (flush มีด่านของตัวเอง)
+      const branch=currentBranch;clearTimeout(_roundRetryTimer);   // ลองใหม่เอง — ของที่บันทึกตอนออฟไลน์ต้องไม่ค้างในเครื่อง
+      _roundRetryTimer=setTimeout(()=>{if(currentBranch===branch)syncToFirestore();},ROUND_GATE_RETRY_MS);
+      return false;
+    }
+  }
   try{
-    const existing=await ref.get();
-    const s=existing.exists?_parseSessionSnapshot(existing):null;
+    const s=existing?.exists?_parseSessionSnapshot(existing):null;
     if(s&&s.countResetAt&&s.countResetAt>_countResetAt){
       _countResetAt=s.countResetAt;
       _resetLocalScanDataToPending();
@@ -8591,7 +8642,8 @@ async function _syncSessionMetaToFirestore(ref){
     if(s&&s.r01BaselineAt&&s.r01BaselineAt>(_r01BaselineAt||'')&&_isPharmacyBranch()){
       await _applyR01BaselineUpdate(s.r01BaselineAt);
     }
-  }catch(e){/* offline: เขียน metadata ต่อได้ — items เป็นคนละ document อยู่แล้ว */}
+  }catch(e){/* อ่านรอบได้แล้ว (หรือปิด SCAN_ROUND_GATE) — โหลด baseline ล้มไม่ต้องขวางการเขียน metadata */}
+  if(SCAN_ROUND_GATE)await pushItems();
   const r16Obj={};for(const[k,v]of state.r16SalesMap.entries())r16Obj[k]=v;
   const r16InbObj={};for(const[k,v]of state.r16InboundMap.entries())r16InbObj[k]=v;
   const r16_103Obj={};for(const[k,v]of state.r16_103Map.entries())r16_103Obj[k]=v;
