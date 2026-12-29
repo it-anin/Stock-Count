@@ -4,6 +4,7 @@
 //   → A กด ↩ คืนรายการ → B เปิดใหม่เห็นแถวกลับมา → เริ่มรอบนับใหม่ → ประวัติรอบเก่าไม่ถูกใช้
 // + 📥 นำเข้าประวัติ Report (R16.104/R16.103): A นำเข้า → cloud → B เห็น 📥 Report · ไม่ซ่อนแถวบนใบ · สองเครื่องนำเข้าคนละไฟล์พร้อมกันไม่หาย · รอบใหม่ว่าง
 // logic ล้วน (คีย์ซ่อนแถว · modal · atomic · WH · ทางถอย) อยู่ที่ specs/logic/adjust-doc-history.spec.js · นำเข้า: specs/logic/adjust-doc-history-import.spec.js
+// + ✏️ แก้เลขที่เอกสาร (29 ธ.ค. 2026): B แก้ → cloud + สะสม → A เห็น · เครื่องที่ถือของเก่า/แก้พร้อมกัน/เลขซ้ำ ไม่ทับกัน · logic ล้วน: specs/logic/adjust-doc-history-rename.spec.js
 // ใช้ SKU จาก catalog สังเคราะห์ (S-F01…S-F05) + ตั้งขนาดหน้าเป็น 2 แถว เพื่อให้มีหลายหน้าโดยไม่ต้องมีสินค้า 20+ ตัว
 const { test, expect, closeApp, requireEmulator } = require('../../lib/hooks');
 const { bootFreshCount, bootJoinCount, PROJECT_ID } = require('../../lib/scenario');
@@ -119,6 +120,95 @@ test.describe('ใบ 📦 — ประวัติปรับปรุงซ�
     await A.page.evaluate(() => _loadAdjHistFromCloud());
     expect(await A.page.evaluate(() => _adjHistEntries())).toEqual([]);
     expect((await histDoc()).epoch).toBe(A.epoch);
+
+    await closeApp(B);
+    await closeApp(A);
+  });
+
+  // ✏️ แก้เลขที่เอกสาร (29 ธ.ค. 2026 · ADJUST_DOC_HISTORY_RENAME) — เคสจริง: ยกเลิกใบใน ProMaxx แล้วนำเข้าไฟล์เดิม ได้เลขใหม่
+  test('★ แก้เลขข้ามเครื่อง: B แก้ → ประวัติ+สะสมบน cloud (firestore.rules จริง) → A เห็น · ของเก่า/พร้อมกัน/เลขซ้ำ ไม่ทับกัน · ↩ ด้วยเลขใหม่คืนแถว', async ({ browser }) => {
+    const A = await bootFreshCount(browser, { role: 'pharmacist', user: 'PharmA', mode: 'desktop' });
+    await seedItems(PROJECT_ID, 'SRC', A.epoch, SKUS.map((sku) => ({ sku, ...DIRECT })));
+    const B = await bootJoinCount(browser, { role: 'pharmacist', user: 'PharmB', mode: 'desktop', expectEpoch: A.epoch });
+    for (const m of [A, B]) {
+      await prep(m);
+      await m.page.evaluate(() => { window.__toasts = []; const orig = toast; toast = (msg, kind, ms) => { window.__toasts.push(String(msg)); return orig(msg, kind, ms); }; });
+    }
+    const main = async () => { const d = await getDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist'); return d ? JSON.parse(d.entries_json) : []; };
+    const mainNos = async () => (await main()).map((e) => e.no);
+    const archNos = async () => { const d = await getDoc(PROJECT_ID, 'stock_sessions/SRC_adjarchive'); return d ? (JSON.parse(d.rounds_json)[A.epoch] || []).map((e) => e.no).sort() : []; };
+    // เปิดหน้าต่างแก้เลขของใบ from (จาก state ของเครื่องนั้น — ไม่โหลดใหม่) → พิมพ์ to → บันทึก
+    const rename = (page, from, to) => page.evaluate(async ({ from, to }) => {
+      openAdjHistRenameModal(from);
+      const i = document.getElementById('adjHistRenameInput'); i.value = to; i.dispatchEvent(new Event('input', { bubbles: true }));
+      await confirmAdjHistRename();
+    }, { from, to });
+    const local = (page) => page.evaluate(() => _adjHistEntries().map((e) => e.no));
+    const modalState = (page) => page.evaluate(() => [document.getElementById('adjHistRenameModal').style.display, document.getElementById('adjHistRenameErr').textContent]);
+
+    await openPopup(A.page);
+    await doExport(A.page, 'ORDSA001');
+    await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist', (d) => d && JSON.parse(d.entries_json).length === 1);
+    await openPopup(B.page);
+    await B.page.waitForFunction(() => _adjHistEntries().length === 1, null, { timeout: 20000, polling: 100 });
+
+    // B แก้ ORDSA001 → ORDSB009 (พิมพ์เล็ก = ตัวใหญ่) · แก้เฉพาะเลข · เลขเดิม+คนแก้เก็บไว้ · สะสมไม่เหลือเลขเก่า · แถวที่ซ่อนยังซ่อน
+    await rename(B.page, 'ORDSA001', 'ordsb009');
+    await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist', (d) => d && JSON.parse(d.entries_json)[0].no === 'ORDSB009');
+    const [e1] = await main();
+    expect([e1.no, e1.by, e1.rows.map((r) => r[0]), e1.prev.map((x) => [x.no, x.by])]).toEqual(['ORDSB009', 'PharmA', ids(1, 2), [['ORDSA001', 'PharmB']]]);
+    expect(await archNos()).toEqual(['ORDSB009']);
+    expect(await tableSkus(B.page)).toEqual(ids(3, 4));
+    expect(await badge(B.page)).toBe('3');
+
+    // A โหลดใหม่ → เห็นเลขใหม่ + "เดิม ORDSA001" ใต้เลข · ตารางยังซ่อนแถวเดิม
+    await A.page.evaluate(() => openAdjHistPopup());
+    await A.page.waitForFunction(() => _adjHistEntries().some((e) => e.no === 'ORDSB009'), null, { timeout: 20000, polling: 100 });
+    const cell = await A.page.evaluate(() => document.querySelector('#adjHistBody > tr[data-no="ORDSB009"] > td').innerText);
+    expect(cell).toContain('เดิม ORDSA001');
+    expect(cell).toContain('PharmB');
+    await A.page.evaluate(() => closeAdjHistPopup());
+    expect(await tableSkus(A.page)).toEqual(ids(3, 4));
+
+    // ของเก่า: A แก้ต่อ → B ที่ยังถือเลขเดิมแก้ทับไม่ได้ (ไม่โหลดใหม่ก่อน) → บอกว่าใบไม่อยู่แล้ว + state ตาม cloud
+    await rename(A.page, 'ORDSB009', 'ORDSA777');
+    expect(await local(B.page)).toEqual(['ORDSB009']);
+    await rename(B.page, 'ORDSB009', 'ORDSB888');
+    expect(await mainNos()).toEqual(['ORDSA777']);
+    expect(await modalState(B.page)).toEqual(['none', '']);
+    expect(await B.page.evaluate(() => window.__toasts.at(-1))).toBe('ใบนี้ไม่อยู่ในประวัติแล้ว (ถูกคืนหรือแก้จากเครื่องอื่น)');
+    expect(await local(B.page)).toEqual(['ORDSA777']);
+
+    // พร้อมกัน: สองเครื่องแก้ใบเดียวกันเป็นคนละเลข → ชนะเครื่องเดียว · ประวัติ/สะสมไม่แตกเป็นสองใบ
+    await Promise.all([rename(A.page, 'ORDSA777', 'ORDSA100'), rename(B.page, 'ORDSA777', 'ORDSB200')]);
+    const after = await mainNos();
+    expect(after).toHaveLength(1);
+    expect(['ORDSA100', 'ORDSB200']).toContain(after[0]);
+    const winner = after[0];
+    expect(await archNos()).toEqual([winner]);
+    expect((await main())[0].prev.map((x) => x.no)).toEqual(['ORDSA001', 'ORDSB009', 'ORDSA777']);
+    const loser = winner === 'ORDSA100' ? B : A;
+    expect(await loser.page.evaluate(() => window.__toasts.at(-1))).toBe('ใบนี้ไม่อยู่ในประวัติแล้ว (ถูกคืนหรือแก้จากเครื่องอื่น)');
+    for (const m of [A, B]) expect(await local(m.page)).toEqual([winner]);
+
+    // เลขซ้ำข้ามเครื่อง: B ส่งออกใบใหม่ ORDSB002 → A (ยังไม่เห็น) แก้เป็นเลขนั้น → ด่านใน transaction บล็อก ไม่เขียนอะไร
+    await openPopup(B.page);
+    await doExport(B.page, 'ORDSB002');
+    await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist', (d) => d && JSON.parse(d.entries_json).length === 2);
+    expect(await local(A.page)).toEqual([winner]);
+    await rename(A.page, winner, 'ORDSB002');
+    expect(await modalState(A.page)).toEqual(['flex', expect.stringContaining('เลขที่เอกสารนี้ถูกใช้แล้ว')]);
+    expect(await mainNos()).toEqual([winner, 'ORDSB002']);
+    await A.page.evaluate(() => closeAdjHistRenameModal());
+
+    // ↩ ด้วยเลขใหม่ → แถวของใบกลับตาราง · สะสมเหลือใบเดียว
+    await A.page.evaluate(async (no) => { await undoAdjHistEntry(no); }, winner);
+    await waitForDoc(PROJECT_ID, 'stock_sessions/SRC_adjhist', (d) => d && JSON.parse(d.entries_json).length === 1);
+    expect(await mainNos()).toEqual(['ORDSB002']);
+    expect(await archNos()).toEqual(['ORDSB002']);
+    await openPopup(A.page);
+    await A.page.waitForFunction(() => _adjHistEntries().length === 1, null, { timeout: 20000, polling: 100 });
+    expect(await tableSkus(A.page)).toEqual(ids(1, 2));
 
     await closeApp(B);
     await closeApp(A);
