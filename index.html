@@ -8524,7 +8524,7 @@ async function syncToFirestore(overwrite=false){
     await ref.set({session_data_json:json,updated_at:firebase.firestore.FieldValue.serverTimestamp()});
     document.getElementById('dbStatus').textContent='Synced';
     return true;
-  }catch(e){_reportSyncError(e,json);return false;}
+  }catch(e){_reportSyncError(e,json,true);return false;}
 }
 
 // Stage 0 safety net — Firestore ปฏิเสธ document ที่ใหญ่เกิน ~1,048,487 bytes
@@ -8546,15 +8546,25 @@ function _checkSessionBlobSize(json){
 }
 // เดิม catch แค่โชว์ 'Sync Error' เฉยๆ → ข้อมูลนับหายเงียบโดยไม่มีใครรู้ว่าเกิดอะไร
 // แยกกรณี "เอกสารใหญ่เกิน" ออกมาให้ชัด เพราะกู้ด้วยการลองใหม่ไม่ได้ ต้องแก้ที่โครงสร้างข้อมูล
-function _reportSyncError(e,json){
+// legacyBlob = เขียนจากเส้นทางก้อนเดียว (schema v1) · ทุกสาขาเป็น v2 แล้ว มาทางนี้ได้เมื่อเครื่องยังอ่านสถานะสาขาจาก Cloud ไม่สำเร็จ
+// ก้อนใหญ่หรือถูกกฎปฏิเสธจึงเป็น "อาการ" ไม่ใช่ต้นเหตุ — ห้ามรายงานว่าข้อมูลเกินขีดจำกัด (เคยทำให้เข้าใจผิดว่าข้อมูลสาขาเต็ม)
+function _reportSyncError(e,json,legacyBlob=false){
   document.getElementById('dbStatus').textContent='Sync Error';
   const bytes=json?_sessionBlobBytes(json):0;
-  const tooBig=bytes>=SESSION_BLOB_LIMIT_BYTES||/too large|exceeds the maximum|INVALID_ARGUMENT/i.test(e?.message||'');
-  if(tooBig){
+  const msg=e?.message||'';
+  const tooBig=bytes>=SESSION_BLOB_LIMIT_BYTES||/too large|exceeds the maximum/i.test(msg);
+  const refused=tooBig||/INVALID_ARGUMENT/i.test(msg);
+  if(legacyBlob&&(refused||e?.code==='permission-denied')){
+    toast('บันทึก Cloud ไม่ได้ — เครื่องนี้ยังโหลดข้อมูลสาขาไม่ครบ · เช็กเน็ตแล้วเปิดหน้าใหม่ · ห้ามล้างข้อมูล','error',15000);
+    console.error('[session blob] เครื่องนี้ยังใช้เส้นทางก้อนเดียว (schema v1)',bytes,'bytes —',e?.code,msg);
+  }else if(tooBig){
     toast(`บันทึก Cloud ไม่ได้ — ข้อมูลเกินขีดจำกัด (${Math.round(bytes/1024)} KB) · ห้ามล้างข้อมูล แจ้งผู้ดูแลทันที`,'error',15000);
-    console.error('[session blob] เกินขีดจำกัด',bytes,'bytes —',e?.message);
+    console.error('[session blob] เกินขีดจำกัด',bytes,'bytes —',msg);
+  }else if(refused){
+    toast('บันทึก Cloud ไม่ได้ — Cloud ไม่รับข้อมูล (invalid-argument) · ห้ามล้างข้อมูล แจ้งผู้ดูแล','error',15000);
+    console.error('[session blob] Cloud ไม่รับข้อมูล',bytes,'bytes —',msg);
   }else{
-    console.warn('Firestore:',e?.message);
+    console.warn('Firestore:',msg);
   }
 }
 
