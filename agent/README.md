@@ -390,8 +390,10 @@ Register-ScheduledTask -TaskName "StockAgentADJ" -Action $A -Trigger $T -Setting
 
 ### สลับใช้จริง LOT และราคา (หลังผ่านเกณฑ์)
 
-1. เช็กว่าไม่มีคนใช้ `ADJ_R14.102.CSV` หรือ `ADJ_R05105.CSV` ใน `Desktop\run-upload-stock` เช่นเอาไปเลือกในหน้า **Edit Price** ของ sale support
-   หรืออัปสำรองใน WH-Branch (ไฟล์ของ agent เติมแค่คอลัมน์ที่ `auto-adj` อ่าน ใช้แทนไม่ได้ · คนที่ต้องใช้ให้ export จาก ProMaxx เอง)
+1. บอกคนที่อัปไฟล์สำรองเข้า WH-Branch ว่า `ADJ_R14.102.CSV` และ `ADJ_R05105.CSV` ใน `Desktop\run-upload-stock` จะหยุดอัปเดต ต้องใช้เมื่อไรให้ export จาก ProMaxx เอง
+   - WH-Branch ดึงจาก SQL เป็นหลักอยู่แล้ว ใช้ไฟล์เฉพาะตอนเครื่อง agent ของมันปิดหรือ LAN ขัดข้อง
+   - ห้ามเอาไฟล์ LOT จาก `out\adj` ไปแทน: หัวคอลัมน์ครบ แต่ไม่มีชื่อคลัง หน่วย และวันหมดอายุในช่องที่ WH-Branch อ่าน
+   - sale support ไม่ได้ใช้ `ADJ_R05105.CSV` แล้ว (ผู้ใช้ยืนยัน 30 ธ.ค. 2026)
 2. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:15 แล้วปิด (ไม่ลบ) Task เดิมทั้งสาม (ชื่อไม่ตรงกับที่เห็นตอนช่วงเทียบ ให้แก้บรรทัด `foreach` ก่อน):
 
 ```powershell
