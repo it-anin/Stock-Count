@@ -575,10 +575,143 @@ R16_COLUMNS = {
 }
 
 
+# ── LOT และราคาของใบ 📦 ปรับปรุงสินค้า (ไฟล์ที่บอท auto-adj อ่าน) ──────────────
+# เดิมบอท BOT14102 / BOT05105 คลิก ProMaxx export ADJ_R14.102.CSV และ ADJ_R05105.CSV
+# agent สร้างไฟล์หัวคอลัมน์เดียวกัน แต่เติมค่าเฉพาะคอลัมน์ที่ query คืน (auto-adj อ่านตามตำแหน่ง)
+# รายงานต้นฉบับ (คัดจาก .REP) อยู่ที่ tests/lib/promaxx-reports/ : เทสรันเทียบกับ query ด้านล่างทุกแถว
+
+R14102_HEADERS = (
+    "TRANDATE", "EXPIREDATE", "CF_EXPIREDATE_TEXT", "CF_TRANDATE", "CF_SYSBRANCHID", "CF_BNAME", "CF_SYSWAREHOUSEID",
+    "CF_WAREHOUSE_NAME", "CF_SYSITEMID", "CF_ITEMID", "CF_ITEMNAME", "CF_LOTNO", "CF_PRICE", "CF_UNITNAME",
+    "CF_QUANTITY", "CF_ITEMPRICELEVEL_PRICE", "CF_SYSITEMGROUPL1ID", "CF_SYSITEMGROUPL2ID", "CF_SYSITEMGROUPL3ID",
+    "CF_SYSITEMGROUPL4ID", "CF_SYSITEMGROUPL5ID", "CF_ITEMGROUPL1_GROUPNAME", "CF_ITEMGROUPL2_GROUPNAME",
+    "CF_ITEMGROUPL3_GROUPNAME", "CF_ITEMGROUPL4_GROUPNAME", "CF_ITEMGROUPL5_GROUPNAME", "CF_COMPANY")
+R05105_HEADERS = (
+    "CF_ITEMS_ORDINARY", "CF_ITEMID", "CF_ITEMNAME", "CF_BASEMULTIPLE", "CF_UNITNAME", "CF_LEVELNO",
+    "CF_ITEMPRICELEVEL_PRICE", "CF_FMLPRICE", "CF_FMLDISCOUNT", "CF_FMLDISCOUNTITEM", "CF_COMMENTS", "CF_BOTTOMPRICE",
+    "CF_TOPPRICE", "CF_SYSITEMGROUPL1ID", "CF_SYSITEMGROUPL2ID", "CF_SYSITEMGROUPL3ID", "CF_SYSITEMGROUPL4ID",
+    "CF_SYSITEMGROUPL5ID", "CF_ITEMGROUPL1_GROUPNAME", "CF_ITEMGROUPL2_GROUPNAME", "CF_ITEMGROUPL3_GROUPNAME",
+    "CF_ITEMGROUPL4_GROUPNAME", "CF_ITEMGROUPL5_GROUPNAME", "CF_ITEMGROUPL1_ORDINARY", "CF_ITEMGROUPL2_ORDINARY",
+    "CF_ITEMGROUPL3_ORDINARY", "CF_ITEMGROUPL4_ORDINARY", "CF_ITEMGROUPL5_ORDINARY", "CF_COMPANY",
+    "CF_ITEMPRICELEVEONBRANCH", "CF_FMLPRICEONBRANCH", "FONEPRICEALLBRANCH", "FUSED", "CC_PRICESEED")
+
+# ตัวกรองที่บอท BOT14102 เลือกในหน้ารายงาน: ชากค้อ (คลังกับหน้าร้าน) เก้ากิโล ศรีราชา · รับเข้าตั้งแต่ปี 2023
+R14102_BRANCHES = (0, 4, 5)
+R14102_SINCE = "2023-01-01"
+
+# R14.102 LOT ที่ยังมียอด (datawindow d_14102_k25681202) · หนึ่งแถวต่อหนึ่งบรรทัดรับเข้า · ยอดคงเหลือคิดจากเอกสารทุกปี
+# CF_QUANTITY <> 0 มาจากตัวรายงาน (filter="compute_12 <> 0") ไม่ได้อยู่ใน SQL ของ .REP
+R14102_ROWS_SQL = """
+SELECT * FROM (
+SELECT CAST(TRANS.TRANDATE AS datetime) AS TRANDATE,
+       CONVERT(varchar(10), TRANDETAILITEM.EXPIREDATE, 120) AS EXPIREDATE,
+       BRANCH.SYSBRANCHID AS CF_SYSBRANCHID,
+       TRANS.SYSWAREHOUSEID AS CF_SYSWAREHOUSEID,
+       ITEMS.ITEMID AS CF_ITEMID,
+       TRANDETAILITEM.LOTNO AS CF_LOTNO,
+       ( SELECT SUM (D.BASEQUANTITY * V.FSTOCKMAIN)
+         FROM TRANS H, TRANDETAILITEM D, VOUCHER V
+         WHERE ( H.SYSVOUCHERID = V.SYSVOUCHERID) AND
+               ( H.SYSTRANNO = D.SYSTRANNO) AND
+               ( H.FTaxInvoiceReplacement = 0 ) AND
+               ( H.FVoidTaxInvoice = 0 ) AND
+               ( V.FSTOCKMAIN <> 0) AND
+               ( D.FPROCESS = 1) AND
+               ( H.FCANCEL = 0 ) AND
+               ( H.FAPPROVE = 1 ) AND
+               ( D.SYSITEMID = ITEMS.SYSITEMID ) AND
+               ( H.SYSBRANCHID = BRANCH.SYSBRANCHID) AND
+               ( H.SYSWAREHOUSEID = TRANS.SYSWAREHOUSEID) AND
+               ( D.LOTNO = TRANDETAILITEM.LOTNO ) AND
+               ( D.EXPIREDATE = TRANDETAILITEM.EXPIREDATE)
+       ) AS CF_QUANTITY
+FROM TRANS, TRANDETAILITEM, VOUCHER, ITEMS, BRANCH, WAREHOUSE
+WHERE (TRANS.SYSVOUCHERID = VOUCHER.SYSVOUCHERID) AND
+      (TRANS.SYSTRANNO = TRANDETAILITEM.SYSTRANNO) AND
+      ( ITEMS.SYSITEMID = TRANDETAILITEM.SYSITEMID) AND
+      ( BRANCH.SYSBRANCHID = TRANS.SYSBRANCHID) AND
+      ( WAREHOUSE.SYSWAREHOUSEID = TRANS.SYSWAREHOUSEID) AND
+      ( WAREHOUSE.SYSBRANCHID = TRANS.SYSBRANCHID) AND
+      ( VOUCHER.FSTOCKMAIN = 1) AND
+      ( TRANDETAILITEM.FPROCESS = 1) AND
+      ( TRANS.FCANCEL = 0 ) AND
+      ( TRANS.FAPPROVE = 1 ) AND
+      ( TRANDETAILITEM.LOTNO <> '') AND
+      ( ITEMS.FUSED = 1) AND
+      ( TRANDETAILITEM.EXPIREDATE IS NOT NULL ) AND
+      ( TRANS.SYSBRANCHID IN ({branches}) ) AND
+      ( TRANS.TRANDATE >= CONVERT(datetime, '{since}T00:00:00', 126) )
+) LOTS
+WHERE CF_QUANTITY <> 0
+"""
+
+# ลำดับนี้มีผลจริง: ใบ 📦 เรียง LOT ให้เลือกตามนี้ และ LOT เดียวกันที่คีย์วันหมดอายุไว้หลายแบบใช้วันของแถวแรก
+# (รายงานเรียงต่อด้วยหมวดสินค้า ซึ่งไม่เปลี่ยนลำดับ LOT ภายในสินค้าเดียวกัน จึงไม่ดึงมา)
+R14102_SORT = ("CF_SYSBRANCHID", "CF_SYSWAREHOUSEID", "EXPIREDATE", "CF_LOTNO", "CF_ITEMID")
+
+# R05.105 ราคาทุกระดับทุกหน่วย (datawindow d_05105_h25681119) · auto-adj ใช้แถว Level 4 แถวแรกของแต่ละสินค้า
+# FMLPRICE เป็นข้อความ char(400) มีช่องว่างเติมท้ายทุกแถว จึงตัดก่อนส่ง
+R05105_ROWS_SQL = """
+SELECT ITEMS.ITEMID AS CF_ITEMID,
+       ITEMUNIT.BASEMULTIPLE AS CF_BASEMULTIPLE,
+       ( SELECT UNITNAME.UNITNAME
+         FROM UNITNAME
+         WHERE UNITNAME.SYSUNITID = ITEMUNIT.SYSUNITID
+       ) AS CF_UNITNAME,
+       ITEMPRICELEVEL.LEVELNO AS CF_LEVELNO,
+       RTRIM(ITEMPRICELEVEL.FMLPRICE) AS CF_FMLPRICE
+FROM ITEMS, ITEMPRICELEVEL, ITEMUNIT
+WHERE ITEMS.ITEMID NOT IN ('DEPOSIT','DEPOSIT-NV') AND
+      ITEMS.SYSITEMID = ITEMPRICELEVEL.SYSITEMID AND
+      ITEMPRICELEVEL.SYSITEMID = ITEMUNIT.SYSITEMID AND
+      ITEMPRICELEVEL.SYSUNITID = ITEMUNIT.SYSUNITID AND
+      ITEMS.FShowOnReport = 1
+"""
+
+# หน่วยเล็กสุดมาก่อน (ราคาในใบ 📦 เป็นของหน่วยเล็กสุด) · ลำดับระหว่างสินค้าไม่มีผล จึงไม่ดึงลำดับหมวดของรายงาน
+R05105_SORT = ("CF_ITEMID", "CF_BASEMULTIPLE", "CF_LEVELNO")
+
+# LOT ที่มีเอกสารตั้งแต่เวลาที่กำหนด (รวมใบที่ถูกยกเลิก) ใช้ตอน adj --compare อธิบายความต่างกับไฟล์ของบอท
+R14102_MOVED_SQL = """
+SELECT ITEMS.ITEMID AS CF_ITEMID, D.LOTNO AS CF_LOTNO
+FROM TRANS H, TRANDETAILITEM D, ITEMS
+WHERE ( H.SYSTRANNO = D.SYSTRANNO ) AND
+      ( D.SYSITEMID = ITEMS.SYSITEMID ) AND
+      ( D.LOTNO <> '' ) AND
+      ( H.FAPPROVE = 1 ) AND
+      ( H.SYSBRANCHID IN ({branches}) ) AND
+      ( H.TRANDATE >= CONVERT(datetime, '{since}', 126) OR H.DATEAPPROVE >= CONVERT(datetime, '{since}', 126) )
+"""
+
+
+def _branch_list(branches):
+    return ", ".join(str(int(b)) for b in branches)
+
+
+def r14102_sql():
+    return R14102_ROWS_SQL.format(branches=_branch_list(R14102_BRANCHES), since=R14102_SINCE).strip()
+
+
+def r14102_moved_sql(since):
+    return R14102_MOVED_SQL.format(branches=_branch_list(R14102_BRANCHES),
+                                   since=since.strftime("%Y-%m-%dT%H:%M:%S")).strip()
+
+
+# ตารางที่ต้อง GRANT SELECT ทั้งตาราง (ได้สิทธิ์จากรายงานอื่นอยู่แล้วทุกตัว)
+ADJ_TABLES = ("ITEMS", "ITEMUNIT", "UNITNAME", "ITEMPRICELEVEL", "BRANCH", "WAREHOUSE")
+
+ADJ_COLUMNS = {
+    "TRANS": ("SYSTRANNO", "TRANDATE", "SYSVOUCHERID", "SYSBRANCHID", "SYSWAREHOUSEID", "FCANCEL", "FAPPROVE",
+              "FTaxInvoiceReplacement", "FVoidTaxInvoice", "DATEAPPROVE"),
+    "TRANDETAILITEM": ("SYSTRANNO", "SYSITEMID", "BASEQUANTITY", "FPROCESS", "LOTNO", "EXPIREDATE"),
+    "VOUCHER": ("SYSVOUCHERID", "FSTOCKMAIN"),
+}
+
+
 def column_grants():
     """สิทธิ์ระดับคอลัมน์รวมทุกรายงาน ต้องตรงกับ create_stock_readonly.sql (เทสตรวจ) และคำสั่ง check"""
     merged = {}
-    for source in (R01102_COLUMNS, R16_COLUMNS):
+    for source in (R01102_COLUMNS, R16_COLUMNS, ADJ_COLUMNS):
         for table, columns in source.items():
             merged[table] = tuple(dict.fromkeys(merged.get(table, ()) + columns))
     return merged

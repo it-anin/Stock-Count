@@ -4,6 +4,7 @@
 - เฟส 1a (R05.106 ตารางบาร์โค้ด): ใช้จริงตั้งแต่ 27 ธ.ค. 2026 (Task `StockAgentR05` 07:00 · [ปิด `BOT05106` แล้ว](#bot05106-ปิดแล้ว-28-ธค-2026) 28 ธ.ค. 2026)
 - เฟส 2 (R01.102 ยอดคงเหลือ): อยู่[ช่วงเทียบ](#r01102-ยอดคงเหลือ-เฟส-2) ยังไม่ได้ใช้จริง · ผ่าน 28 และ 29 ธ.ค. 2026 · กำหนด[สลับ](#สลับใช้จริง-หลังผ่านเกณฑ์) จันทร์ 4 ม.ค. 2027
 - เฟส 3 (R16 สาขายา): อยู่[ช่วงเทียบ](#r16-สาขายา-เฟส-3) ยังไม่ได้ใช้จริง · ผ่านคืนแรก 28 ธ.ค. 2026
+- เฟส 4 ([LOT และราคาของใบ 📦](#lot-และราคาของใบปรับปรุง-เฟส-4)): โค้ดพร้อม 30 ธ.ค. 2026 ยังไม่ได้ติดตั้งและยังไม่เคยรันกับฐานข้อมูลจริง
 
 รันบน BIGYAMAINPC (เครื่องที่มี SQL Server ของ ProMaxx)
 
@@ -20,6 +21,8 @@ MSSQL ของ ProMaxx (บัญชี stock_readonly อ่านอย่า
 R01.102 เดินแบบเดียวกัน: `SELECT` → `out\Allstock.csv` → `../auto-r01/auto_r01_import.py --folder out --no-export` (ไม่คลิกหน้าจอ) → `{WH,SRC,KKL,SSS}_r01`
 
 R16 สาขายา: `SELECT` → `out\r16\R16104.CSV` · `R16103.CSV` · `R04.166.CSV` แล้ว `auto-r16` ตัวเดิม (Task 21:10) อ่านจากโฟลเดอร์นั้นด้วย `--folder` · agent ไม่เขียน Firestore และไม่ Confirm เอง
+
+LOT และราคา: `SELECT` → `out\adj\ADJ_R14.102.CSV` · `ADJ_R05105.CSV` → `../auto-adj/auto_adj_import.py --folder out\adj` → Supabase (`adj_r14_lots` · `adj_r05_prices`)
 
 ตัวบอทเดิมไม่ถูกแก้ กติกาแปลงข้อมูลจึงอยู่ที่เดิมที่เดียว และยังอัป CSV สำรองผ่านเว็บได้เหมือนเดิม
 
@@ -42,6 +45,7 @@ C:\Users\AninMainPC\Automation\stock-agent\
     agent\       ← โฟลเดอร์นี้
     auto-r05\    ← รุ่นใน repo (agent เรียกตัวนี้)
     auto-r01\    ← ก๊อปแค่ auto_r01_import.py (ไม่ต้องก๊อป bot-export)
+    auto-adj\    ← ก๊อปแค่ auto_adj_import.py
 ```
 
 ก๊อปรุ่นใหม่ทับได้ ไฟล์ `.env` ของคุณไม่อยู่ใน ZIP จึงไม่ถูกทับ
@@ -320,6 +324,116 @@ Telegram จะมี `❌ Stock agent · R16 ล้ม` และ `auto-r16` �
 
 หลังอัปเดต ProMaxx ให้เทียบใหม่ด้วย `r16 --compare` อีกรอบ (ต้องมีไฟล์ของบอท: ถ้าปิดบอทแล้ว เปิดกลับชั่วคราว)
 
+## LOT และราคาของใบปรับปรุง (เฟส 4)
+
+ข้อมูลของการ์ด LOT และการ์ดราคาในป็อปอัพ 📦 ปรับปรุงสินค้า
+แทนบอท `BOT14102` (R14.102 LOT และวันหมดอายุ) และ `BOT05105` (R05.105 ราคา Level 4) ที่คลิกหน้าจอ ProMaxx
+agent ดึงสองชุดนี้จากฐานข้อมูล แล้วให้ `auto-adj` ตัวเดิมตรวจและเขียนขึ้น Supabase
+
+- ตัวกรองเท่าที่บอทเลือก: ชากค้อ (คลังและหน้าร้าน) เก้ากิโล ศรีราชา · LOT ที่ยังมียอด · รับเข้าตั้งแต่ปี 2023
+- ไม่มีปีสิ้นสุด จึงไม่ต้องคอยแก้ช่วงปีแบบใน `BOT14102`
+- agent ล้มวันไหน ใบ 📦 ยังใช้ชุดล่าสุดที่อัปสำเร็จ และสั่งซ้ำได้ตลอดวัน (ไม่มีเส้นตายแบบ R01)
+
+### เตรียม (ครั้งเดียว · ทำตามลำดับ)
+
+1. [อัปเดตโค้ด](#อัปเดตโค้ดบน-bigyamainpc) ก่อน · `check` ท้ายบล็อกจะขึ้น ❌ ที่ `TRANDETAILITEM` เพราะยังไม่ได้ให้สิทธิ์อ่าน LOT (`r05` `r01` `r16` ยังทำงานได้)
+2. เปิด `agent\create_stock_readonly.sql` ใน SSMS แล้วรันทั้งไฟล์ (ถ้ามีแท็บไฟล์เก่าค้างอยู่ให้ปิดก่อน)
+3. `py .\stock_agent.py check` ต้องเห็น `✅ บอท auto-adj`, `✅ พบ SUPABASE_SERVICE_KEY` และ `ผลตรวจ: ผ่านทั้งหมด`
+
+ถ้าข้อ 3 ขึ้นว่า `ไม่พบ SUPABASE_SERVICE_KEY` ให้ก๊อป `.env` ของ `auto-adj` ที่ใช้อยู่มาไว้ข้างตัวใหม่ แล้วรัน `check` อีกครั้ง (คำสั่งนี้ไม่แสดง key):
+
+```powershell
+Copy-Item "$env:USERPROFILE\Desktop\auto-adj\.env" "C:\Users\AninMainPC\Automation\stock-agent\auto-adj\.env"
+```
+
+### ช่วงเทียบ LOT และราคา (บอทเดิมยังทำงานตามปกติ)
+
+ดูก่อนว่าบอททั้งสองได้ไฟล์กี่โมง และ Task ชื่ออะไร:
+
+```powershell
+Get-ChildItem "$env:USERPROFILE\Desktop\run-upload-stock\ADJ_*.CSV" | Select-Object Name, LastWriteTime
+Get-ScheduledTask | Where-Object TaskName -match 'adj|14102|05105' | Select-Object TaskName, State
+```
+
+รันหลังไฟล์ตัวสุดท้ายอย่างน้อย 1 นาที:
+
+```powershell
+cd C:\Users\AninMainPC\Automation\stock-agent\agent
+py .\stock_agent.py adj --compare
+```
+
+คำสั่งนี้ **ไม่เขียน Supabase** · เทียบ LOT + วันหมดอายุ และหน่วย + ราคาของทุกสินค้ากับไฟล์ของบอท แล้วซ้อม `auto-adj` กับไฟล์ของ agent
+รายละเอียดอยู่ที่ `out\adj-compare\compare-adj-*.txt`
+
+| ในข้อความ | หมายความว่า | ต้องทำอะไร |
+|---|---|---|
+| ตรงกัน | ข้อมูลเท่าของบอท | ไม่ต้อง |
+| มีเอกสารหลังบอท export | LOT นั้นขายหมดหรือรับเข้าใหม่หลังไฟล์ของบอท | ไม่ต้อง |
+| LOT ยอดศูนย์ในไฟล์บอท | ไฟล์ของบอทมี LOT ที่หมดแล้วปนอยู่ (agent ตัดออก ตามที่อ่านได้จากไฟล์ `.REP`) | ส่งไฟล์รายละเอียดมา ต้องแก้ SQL |
+| หน่วยหรือราคาไม่ตรง | มีคนแก้ราคาหลังบอท export หรือดึงไม่ตรง (ระบบแยกให้ไม่ได้) | เปิดสินค้านั้นใน ProMaxx ถ้าราคา Level 4 ตอนนี้ตรงกับฝั่ง MSSQL ไม่ต้องทำอะไร |
+| อธิบายไม่ได้ | ดึงไม่ตรง | ส่งข้อความกับไฟล์รายละเอียดมาตรวจ |
+| เทียบไม่ได้ | ไฟล์ของบอทไม่ใช่ของวันนี้ หรือเพิ่งเขียน | ดูว่าบอทล้มไหม หรือเลื่อนเวลา Task ให้ช้าลง |
+
+ตั้งให้เทียบทุกวัน (เปลี่ยน `08:20` ให้หลังไฟล์ตัวสุดท้ายราว 15 นาที):
+
+```powershell
+$Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
+$A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "adj --compare" -WorkingDirectory $Root
+$T = New-ScheduledTaskTrigger -Daily -At "08:20"
+$S = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
+       -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+Register-ScheduledTask -TaskName "StockAgentADJ" -Action $A -Trigger $T -Settings $S `
+       -Description "Stock agent: LOT และราคาจาก MSSQL (ช่วงเทียบ)" -Force
+```
+
+**เกณฑ์ผ่าน:** ✅ ติดกัน 3 วัน (วันที่ขึ้น ⚠️ เพราะมีคนแก้ราคา และตรวจใน ProMaxx แล้วว่าฝั่ง MSSQL ถูก นับเป็นผ่าน)
+
+### สลับใช้จริง LOT และราคา (หลังผ่านเกณฑ์)
+
+1. บอกคนที่อัปไฟล์สำรองเข้า WH-Branch ว่า `ADJ_R14.102.CSV` และ `ADJ_R05105.CSV` ใน `Desktop\run-upload-stock` จะหยุดอัปเดต ต้องใช้เมื่อไรให้ export จาก ProMaxx เอง
+   - WH-Branch ดึงจาก SQL เป็นหลักอยู่แล้ว ใช้ไฟล์เฉพาะตอนเครื่อง agent ของมันปิดหรือ LAN ขัดข้อง
+   - ห้ามเอาไฟล์ LOT จาก `out\adj` ไปแทน: หัวคอลัมน์ครบ แต่ไม่มีชื่อคลัง หน่วย และวันหมดอายุในช่องที่ WH-Branch อ่าน
+   - sale support ไม่ได้ใช้ `ADJ_R05105.CSV` แล้ว (ผู้ใช้ยืนยัน 30 ธ.ค. 2026)
+2. เปลี่ยน Task ของ agent เป็นเขียนจริง 07:15 แล้วปิด (ไม่ลบ) Task เดิมทั้งสาม (ชื่อไม่ตรงกับที่เห็นตอนช่วงเทียบ ให้แก้บรรทัด `foreach` ก่อน):
+
+```powershell
+$Root = "C:\Users\AninMainPC\Automation\stock-agent\agent"
+$A = New-ScheduledTaskAction -Execute "$Root\run_stock_agent.bat" -Argument "adj" -WorkingDirectory $Root
+$T = New-ScheduledTaskTrigger -Daily -At "07:15"
+$S = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
+       -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 20)
+Set-ScheduledTask -TaskName "StockAgentADJ" -Action $A -Trigger $T -Settings $S
+foreach ($name in "AutoAdjCycleCount", "BOT14102", "BOT05105") {
+  Get-ScheduledTask -TaskName $name | Disable-ScheduledTask
+}
+```
+
+3. สั่งเขียนจริงรอบแรกเลย ไม่ต้องรอพรุ่งนี้: `Start-ScheduledTask -TaskName "StockAgentADJ"`
+   - Telegram ต้องขึ้น `✅ Stock agent · LOT และราคาจาก MSSQL` ภายในไม่กี่นาที
+   - ในเว็บเปิด 📦 ปรับปรุงสินค้า การ์ด LOT และการ์ดราคาต้องเป็นเวลาของรอบนี้
+   - รอบแรกเขียน LOT ใหม่ทั้งชุด เพราะวันหมดอายุเปลี่ยนรูปแบบจาก `31-Dec-27` เป็น `31/12/2027` (ในใบแสดงวันเดิม)
+
+**ย้อนกลับ:**
+
+```powershell
+Disable-ScheduledTask -TaskName "StockAgentADJ"
+foreach ($name in "BOT14102", "BOT05105", "AutoAdjCycleCount") {
+  Get-ScheduledTask -TaskName $name | Enable-ScheduledTask
+}
+```
+
+### วันที่ LOT และราคาขึ้น ❌
+
+ข้อความบอกแยกว่า LOT หรือราคาที่ล้ม (ล้มอันเดียว อีกอันยังขึ้นให้) แก้ตามข้อความแล้วสั่งซ้ำ:
+
+```powershell
+Start-ScheduledTask -TaskName "StockAgentADJ"
+```
+
+- `แถวหดจาก ... เหลือ ...`: ด่านของ `auto-adj` กันไว้ ถ้าตรวจแล้วว่าสินค้าหรือ LOT ลดลงจริง รันจากโฟลเดอร์ `agent`:
+  `py ..\auto-adj\auto_adj_import.py --folder out\adj --allow-shrink` (ขึ้นว่าไม่พบ key: ดูว่า `check` เจอ key จากไหน แล้วก๊อป `.env` นั้นมาไว้ที่ `stock-agent\auto-adj`)
+- ยังแก้ไม่ได้: ไม่ต้องรีบ ใบ 📦 ใช้ชุดล่าสุดได้ หรือเปิดบอทเดิมกลับตามหัวข้อย้อนกลับ
+
 ## BOT05106 ปิดแล้ว (28 ธ.ค. 2026)
 
 เลิกใช้เพราะเป็นบอทคลิกเมาส์ในโปรแกรม ถ้า SeniorSoft อัปเดตแล้วหน้าจอเปลี่ยน บอทจะทำงานผิด · Task ถูกปิด (`Disabled`) ไม่ได้ลบ
@@ -359,7 +473,7 @@ Start-ScheduledTask -TaskName "BOT05106"
 
 ## อัปเดตโค้ดบน BIGYAMAINPC
 
-วางทั้งก้อนใน PowerShell · ดึง `agent`, `auto-r05` และ `auto_r01_import.py` จาก `main` ทับของ stock-agent แล้วรัน `check`
+วางทั้งก้อนใน PowerShell · ดึง `agent`, `auto-r05`, `auto_r01_import.py` และ `auto_adj_import.py` จาก `main` ทับของ stock-agent แล้วรัน `check`
 (`.env`, log และ `out\` ไม่อยู่ใน ZIP จึงไม่ถูกแตะ)
 
 ```powershell
@@ -375,8 +489,9 @@ Start-ScheduledTask -TaskName "BOT05106"
   Expand-Archive -Path "$tmp\main.zip" -DestinationPath $tmp
   Copy-Item -Path "$tmp\Stock-Count-main\agent\*" -Destination "$root\agent" -Force
   Copy-Item -Path "$tmp\Stock-Count-main\auto-r05\*" -Destination "$root\auto-r05" -Force
-  New-Item -ItemType Directory -Force -Path "$root\auto-r01" | Out-Null
+  New-Item -ItemType Directory -Force -Path "$root\auto-r01", "$root\auto-adj" | Out-Null
   Copy-Item -Path "$tmp\Stock-Count-main\auto-r01\auto_r01_import.py" -Destination "$root\auto-r01" -Force
+  Copy-Item -Path "$tmp\Stock-Count-main\auto-adj\auto_adj_import.py" -Destination "$root\auto-adj" -Force
   Remove-Item -Path $tmp -Recurse -Force
   py "$root\agent\stock_agent.py" check
 }
@@ -386,7 +501,7 @@ Start-ScheduledTask -TaskName "BOT05106"
 
 ## คำสั่งและ exit code
 
-| คำสั่ง | ทำอะไร | เขียน Firestore |
+| คำสั่ง | ทำอะไร | เขียน Firestore / Supabase |
 |---|---|---|
 | `check` | ตรวจการตั้งค่า ฐานข้อมูล สิทธิ์ | ไม่ |
 | `r05 --compare` | เทียบกับ CSV ของ ProMaxx + แจ้ง Telegram | ไม่ |
@@ -398,11 +513,14 @@ Start-ScheduledTask -TaskName "BOT05106"
 | `r01 --late` | เหมือน `r01` แต่เขียนแม้เลย 08:00 | 4 สาขา |
 | `r16 --compare` | เทียบกับไฟล์ของบอท แล้วซ้อม `auto-r16` + แจ้ง Telegram | ไม่ |
 | `r16` | เขียน 3 ไฟล์ที่ `out\r16` ให้ `auto-r16` + แจ้ง Telegram | ไม่ (`auto-r16` เป็นคนเขียน) |
+| `adj --compare` | เทียบ LOT และราคากับไฟล์ของบอท แล้วซ้อม `auto-adj` + แจ้ง Telegram | ไม่ |
+| `adj --dry-run` | ให้ `auto-adj` ตรวจด่าน ไม่แจ้ง Telegram | ไม่ |
+| `adj` | ใช้จริง + แจ้ง Telegram | เขียนเมื่อข้อมูลเปลี่ยน (Supabase) |
 | `notify-test` | ทดสอบ Telegram | ไม่ |
 
-exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Firestore/วางไฟล์ให้ระบบอื่นไม่สำเร็จ · `2` ตั้งค่าผิด · `3` ฐานข้อมูล · `4` ตกด่านตรวจข้อมูล
+exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Firestore/Supabase/วางไฟล์ให้ระบบอื่นไม่สำเร็จ · `2` ตั้งค่าผิด · `3` ฐานข้อมูล · `4` ตกด่านตรวจข้อมูล
 
-ดูผล: `Get-ScheduledTaskInfo -TaskName "StockAgentR05"` (หรือ `StockAgentR01` / `StockAgentR16`) และ `Get-Content .\stock_agent.log -Tail 40 -Encoding UTF8` (งาน `r01` เขียนที่ `stock_agent_r01.log` · งาน `r16` ที่ `stock_agent_r16.log`)
+ดูผล: `Get-ScheduledTaskInfo -TaskName "StockAgentR05"` (หรือ `StockAgentR01` / `StockAgentR16` / `StockAgentADJ`) และ `Get-Content .\stock_agent.log -Tail 40 -Encoding UTF8` (งาน `r01` เขียนที่ `stock_agent_r01.log` · `r16` ที่ `stock_agent_r16.log` · `adj` ที่ `stock_agent_adj.log`)
 
 ## แก้ปัญหา
 
@@ -420,10 +538,12 @@ exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Fires
 | `ยังไม่ได้ติดตั้ง pyodbc` (ตอนรันจาก Task) | `.bat` หยิบ Python คนละตัว: ดูบรรทัด `using "..."` ใน `stock_agent.log` แล้วติดตั้ง pyodbc ให้ตัวนั้น |
 | `PermissionError` | มีคนเปิดไฟล์ใน `out\` ค้างไว้ (เช่นเปิดใน Excel) ให้ปิดแล้วรันใหม่ |
 | `ก๊อปไฟล์ R05 ไป ... ไม่สำเร็จ` | path ใน `R05_COPY_FOLDER` ผิด หรือมีคนเปิดไฟล์ปลายทางค้าง (เช่นใน Excel) แก้แล้วรัน `r05` ซ้ำได้ |
-| `ไฟล์ของบอท... ยังเทียบไม่ได้` (ตอน `r16 --compare`) | บอท export ยังไม่เสร็จ หรือคืนนั้นบอทไม่รัน รันใหม่ภายหลัง |
+| `ไฟล์ของบอท... ยังเทียบไม่ได้` (ตอน `r16 --compare` หรือ `adj --compare`) | บอท export ยังไม่เสร็จ หรือรอบนั้นบอทไม่รัน รันใหม่ภายหลัง |
 | `ไม่มีเอกสารจ่ายของวันนี้` | 3 สาขาไม่มีบิลเลย หรือวันที่ของเครื่องผิด |
 | `ไม่ผ่านด่านหัวคอลัมน์ของ auto-r16` | `auto-r16` บนเครื่องใหม่กว่า agent ให้อัปเดตโค้ด agent |
 | `ไม่พบบอท auto-r16` | ตั้ง `AUTO_R16_SCRIPT` ใน `.env` ให้ตรงกับไฟล์ที่ Task `AutoR16Import` รัน |
+| `ไม่พบ SUPABASE_SERVICE_KEY` | ก๊อป `.env` ของ `auto-adj` เดิมมาไว้ที่ `stock-agent\auto-adj` (หัวข้อเตรียมของเฟส 4) |
+| `HTTP 401` ตอน `adj` | key ใน `.env` ของ `auto-adj` ผิดหรือถูกเปลี่ยน |
 
 ## สำหรับคนแก้โค้ด
 
@@ -436,3 +556,7 @@ exit code: `0` สำเร็จ · `1` ผิดพลาดอื่น/Fires
 - R01: กติกา "มีของวันนี้แล้วไม่เขียนทับ" และ "เลย 08:00 ไม่เขียนเอง" เป็นคำสั่งของผู้ใช้ ห้ามผ่อน
 - R16: เงื่อนไขของ `R16_ROWS_SQL` / `R04166_ROWS_SQL` ต้องเท่ารายงาน (`R16104_REPORT_SQL` / `R04166_REPORT_SQL` ในไฟล์เดียวกัน) บวกแค่วันและสาขา (เทสตรวจ)
 - R16: ⛔ ดึง R04.166 ก่อน R16.103 เสมอ · คอลัมน์ bit ต้องเป็น `1`/`0` (auto-r16 เช็คบิลยกเลิกด้วย `== "1"`) · ห้ามดึงชื่อคน ยอดเงิน ราคา · ห้ามแก้ `auto-r16` เพื่อให้ agent ผ่าน
+- LOT: `CF_QUANTITY <> 0` ใน `R14102_ROWS_SQL` มาจาก `filter="compute_12 <> 0"` ของ DataWindow ไม่ได้อยู่ใน SQL ของ `.REP` · ⛔ ถอดแล้ว LOT ที่หมดจะโผล่ในใบ 📦
+- LOT: ⛔ ห้ามเปลี่ยน `R14102_SORT` ลำดับ LOT ให้เลือก และวันหมดอายุของ LOT ที่คีย์ไว้หลายแบบ (ใช้แถวแรก) ขึ้นกับลำดับนี้
+- LOT และราคา: SQL ต้นฉบับจาก `.REP` อยู่ที่ `tests/lib/promaxx-reports/` เทส `stock-agent-adj` รันทั้งสองชุดกับข้อมูลสุ่มบน SQLite แล้วต้องได้แถวเท่ากัน · รายงานเปลี่ยนให้แก้ไฟล์นั้นก่อน แล้วแก้ `sql_queries.py` จนเทสผ่าน
+- service key ของ Supabase: agent ให้ `auto-adj` หาเอง แล้วส่งต่อทาง env เท่านั้น ห้าม log ห้ามใส่ใน `.env` ของ agent

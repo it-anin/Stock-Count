@@ -274,3 +274,12 @@ test('บอทยังไม่เคยอัปทั้งสองไฟ�
   expect(await cardText(app.page, 'Price')).toContain('ยังไม่มีข้อมูลในระบบ');
   await closeApp(app);
 });
+
+test('★ วันหมดอายุจากไฟล์ของบอท (31-Dec-27) กับจาก Stock agent (31/12/2027) ลงใบเป็นวันเดียวกัน', async ({ browser }) => {
+  const app = await bootBare(browser);
+  const shown = await app.page.evaluate((pairs) => pairs.map((pair) => pair.map((exp) => _toBeDMY(exp))),
+    [['31-Dec-27', '31/12/2027'], ['05-Jan-27', '5/1/2027'], ['29-Feb-28', '29/2/2028'], ['01-Jan-99', '1/1/1999']]);
+  expect(shown).toEqual([['31/12/2570', '31/12/2570'], ['05/01/2570', '05/01/2570'], ['29/02/2571', '29/02/2571'],
+    ['01/01/2542', '01/01/2542']]);
+  await closeApp(app);
+});

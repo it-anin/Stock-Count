@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV แล้วส่งให้บอทนำเข้าเดิม (R05.106 · R01.102 · R16 สาขายา)
+"""Stock agent: ดึงข้อมูลจาก MSSQL ของ ProMaxx แทนไฟล์ CSV แล้วส่งให้บอทนำเข้าเดิม
+(R05.106 · R01.102 · R16 สาขายา · LOT และราคาของใบปรับปรุงสินค้า)
 
     python stock_agent.py check          ตรวจการตั้งค่า ฐานข้อมูล และสิทธิ์ (ไม่เขียนอะไร)
     python stock_agent.py r05 --compare  ช่วงทดลอง: เทียบกับ CSV ของ ProMaxx ไม่เขียน Firestore
@@ -12,9 +13,12 @@
     python stock_agent.py r01 --late     เขียนแม้เลย 08:00 (IT ตัดสินใจเองเท่านั้น ดู README)
     python stock_agent.py r16 --compare  ช่วงทดลอง (หลังบอท export ราว 21:05): เทียบกับไฟล์ของบอท แล้วซ้อม auto-r16 ไม่เขียน
     python stock_agent.py r16            ใช้จริง (หลัง 21:00): เขียน R16104/R16103/R04.166.CSV ให้ auto-r16 อ่าน
+    python stock_agent.py adj --compare  ช่วงทดลอง (หลังบอท export ตอนเช้า): เทียบ LOT และราคากับไฟล์ของบอท ไม่เขียน
+    python stock_agent.py adj --dry-run  ให้ auto-adj ตรวจด่านของมัน แต่ไม่เขียน
+    python stock_agent.py adj            ใช้จริง: เขียน LOT และราคาขึ้น Supabase ผ่าน auto-adj
     python stock_agent.py notify-test    ส่งข้อความทดสอบเข้า Telegram
 
-exit code: 0 สำเร็จ · 1 ผิดพลาดอื่น หรืออ่าน/เขียน Firestore ไม่ได้ · 2 ตั้งค่าผิด · 3 ฐานข้อมูล · 4 ตกด่านตรวจข้อมูล
+exit code: 0 สำเร็จ · 1 ผิดพลาดอื่น หรืออ่าน/เขียน Firestore/Supabase ไม่ได้ · 2 ตั้งค่าผิด · 3 ฐานข้อมูล · 4 ตกด่านตรวจข้อมูล
 """
 import argparse
 import csv
@@ -38,13 +42,15 @@ from time import sleep
 
 sys.dont_write_bytecode = True   # ไม่สร้าง __pycache__ ในโฟลเดอร์ของบอทอื่น
 
+import adj_compare
 import mssql_readonly as db
 import notify
 import r01_compare
 import r16_compare
-from sql_queries import (R01102_SORT, R01102_SQL, R01102_TABLES, R04166_HEADERS, R05106_SORT, R05106_SQL,
-                         R05106_TABLES, R16_ROW_HEADERS, R16_TABLES, column_grants, r01_moves_sql, r04166_sql,
-                         r16_approvals_sql, r16_rows_sql)
+from sql_queries import (ADJ_TABLES, R01102_SORT, R01102_SQL, R01102_TABLES, R04166_HEADERS, R05105_HEADERS,
+                         R05105_ROWS_SQL, R05105_SORT, R05106_SORT, R05106_SQL, R05106_TABLES, R14102_HEADERS,
+                         R14102_SORT, R16_ROW_HEADERS, R16_TABLES, column_grants, r01_moves_sql, r04166_sql,
+                         r14102_moved_sql, r14102_sql, r16_approvals_sql, r16_rows_sql)
 
 try:   # กันภาษาไทย/อีโมจิทำให้ล้มบน console ของ Windows (cp874)
     sys.stdout.reconfigure(encoding="utf-8")
@@ -133,6 +139,7 @@ def load_config():
         "importer": Path(get("AUTO_R05_SCRIPT") or AGENT_DIR.parent / "auto-r05" / "auto_r05_import.py"),
         "r01_importer": Path(get("AUTO_R01_SCRIPT") or AGENT_DIR.parent / "auto-r01" / "auto_r01_import.py"),
         "r16_importer": Path(get("AUTO_R16_SCRIPT") or AGENT_DIR.parent / "auto-r16" / "auto_r16_import.py"),
+        "adj_importer": Path(get("AUTO_ADJ_SCRIPT") or AGENT_DIR.parent / "auto-adj" / "auto_adj_import.py"),
         "promaxx_folder": Path(get("PROMAXX_CSV_FOLDER") or Path.home() / "Desktop" / "run-upload-stock"),
         "out_dir": Path(get("STOCK_AGENT_OUT") or AGENT_DIR / "out"),
         "r05_copy_folder": get("R05_COPY_FOLDER").strip(),
@@ -204,7 +211,7 @@ def export_r05(cfg):
     return target, len(rows)
 
 
-# ── บอทนำเข้าเดิม (auto-r05 · auto-r01 · auto-r16) ───────────────────────────
+# ── บอทนำเข้าเดิม (auto-r05 · auto-r01 · auto-r16 · auto-adj) ────────────────
 
 def load_importer(path, name="auto-r05", required=("parse_file", "serialize_r05"), setting="AUTO_R05_SCRIPT"):
     if not path.is_file():
@@ -225,11 +232,11 @@ def highlights(output, limit=4):
     return [x for x in lines if x.startswith(("❌", "✅", "⚠️")) or "เนื้อหา" in x][-limit:]
 
 
-def run_importer(cfg, dry_run, script=None, name="auto-r05", extra=(), folder=None):
+def run_importer(cfg, dry_run, script=None, name="auto-r05", extra=(), folder=None, extra_env=None):
     command = [sys.executable, str(script or cfg["importer"]), "--folder", str(folder or cfg["out_dir"]), *extra]
     if dry_run:
         command.append("--dry-run")
-    environ = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
+    environ = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", **(extra_env or {}))
     try:
         process = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
                                  env=environ, timeout=IMPORT_TIMEOUT_SECONDS)
@@ -615,8 +622,14 @@ def _tran_date(value):
     return value.strftime("%d/%m/%Y %H:%M:%S") if isinstance(value, datetime) else _cell(value)
 
 
-R16_FORMATS = {"TRANDATE": _tran_date, "SYSBRANCHID": _flag, "SYSWAREHOUSEID": _flag, "FCANCEL": _flag,
-               "FSTOCKMAIN": _flag}
+def _exp_date(value):
+    """2027-12-31 → 31/12/2027 (ปี 4 หลักเสมอ บอทบนบางเครื่อง export เหลือ 2 หลัก)"""
+    year, month, day = value.split("-")
+    return f"{int(day)}/{int(month)}/{year}"
+
+
+CELL_FORMATS = {"TRANDATE": _tran_date, "SYSBRANCHID": _flag, "SYSWAREHOUSEID": _flag, "FCANCEL": _flag,
+                "FSTOCKMAIN": _flag, "EXPIREDATE": _exp_date}
 
 
 def report_rows(headers, required, columns, rows):
@@ -625,7 +638,7 @@ def report_rows(headers, required, columns, rows):
     missing = [name for name in required if name not in index]
     if missing:
         raise AgentError(EXIT_GUARD, f"query ไม่ได้คืนคอลัมน์ {', '.join(missing)} จึงไม่เขียนไฟล์")
-    return [[R16_FORMATS.get(h, _cell)(row[index[h]]) if h in index else "" for h in headers] for row in rows]
+    return [[CELL_FORMATS.get(h, _cell)(row[index[h]]) if h in index else "" for h in headers] for row in rows]
 
 
 def export_r16(cfg, importer, folder, approvals_since=None):
@@ -767,6 +780,157 @@ def compare_r16(cfg):
     return code
 
 
+# ── LOT และราคาของใบ 📦 ปรับปรุงสินค้า (auto-adj → Supabase) ──────────────────
+
+ADJ_DIR, ADJ_COMPARE_DIR = "adj", "adj-compare"
+# ชื่อชุดใน auto-adj · ชื่อที่ใช้ในข้อความ · ชื่อไฟล์ (เหมือนที่บอทเดิม export)
+ADJ_FILES = (("r14", "LOT", "ADJ_R14.102.CSV"), ("r05_105", "ราคา", "ADJ_R05105.CSV"))
+ADJ_REQUIRED = ("KINDS", "PARSERS", "STABILITY_WINDOW_S", "R14_COL_SKU", "R14_COL_LOT", "find_latest_file", "read_rows",
+                "header_problems", "get_service_key", "key_problem", "col", "js_trim", "js_number", "js_strip_ws_commas")
+R14102_COLUMNS = ("TRANDATE", "EXPIREDATE", "CF_SYSBRANCHID", "CF_SYSWAREHOUSEID", "CF_ITEMID", "CF_LOTNO",
+                  "CF_QUANTITY")   # คอลัมน์ที่ query ต้องคืน (ที่เหลือของไฟล์เว้นว่าง)
+R05105_COLUMNS = ("CF_ITEMID", "CF_BASEMULTIPLE", "CF_UNITNAME", "CF_LEVELNO", "CF_FMLPRICE")
+ADJ_QUERY_TIMEOUT_SECONDS = 600   # R14.102 คิดยอดคงเหลือให้ทุกบรรทัดรับเข้า (ใน ProMaxx ใช้ราว 44 วินาที)
+ADJ_FALLBACK = ("ใบ 📦 ยังใช้ LOT และราคาชุดล่าสุดที่อัปสำเร็จ · แก้แล้วสั่งซ้ำได้ตลอดวัน: "
+                "Start-ScheduledTask -TaskName StockAgentADJ")
+
+
+def load_adj_importer(cfg):
+    return load_importer(cfg["adj_importer"], "auto-adj", ADJ_REQUIRED, "AUTO_ADJ_SCRIPT")
+
+
+def adj_service_key(cfg, importer):
+    """service key ของ Supabase คืน (key, ที่มา) หรือ (None, เหตุผล) · ⛔ ห้ามพิมพ์ key ลง log หรือข้อความ
+
+    ให้ auto-adj หาเองจากที่เดิม โดยบอกโฟลเดอร์ CSV ของบอท (อาจเก็บ key ไว้ใน .env ที่นั่น ไม่ใช่ใน out ของ agent)
+    """
+    key, source = importer.get_service_key(str(cfg["promaxx_folder"]))
+    if not key:
+        return None, f"ไม่พบ SUPABASE_SERVICE_KEY (วาง .env ของ auto-adj ไว้ที่ {cfg['adj_importer'].parent})"
+    problem = importer.key_problem(key)
+    return (None, f"SUPABASE_SERVICE_KEY {problem} [จาก {source}]") if problem else (key, source)
+
+
+def sorted_report(headers, required, sort_columns, columns, rows):
+    report_rows(headers, required, columns, [])   # คอลัมน์ไม่ครบต้องบอกให้รู้เรื่อง ก่อนจะล้มตอนเรียง
+    return report_rows(headers, required, columns, sort_rows(columns, rows, sort_columns))
+
+
+def export_adj(cfg, folder, moved_since=None):
+    """ดึง LOT และราคาเขียนเป็นไฟล์ให้ auto-adj · คืน LOT ที่มีเอกสารตั้งแต่ moved_since (ใช้ตอน --compare)"""
+    folder.mkdir(parents=True, exist_ok=True)
+    targets = [folder / name for _, _, name in ADJ_FILES]
+    for target in targets:
+        for old in (target, target.with_name(target.stem + ".part.CSV")):
+            if old.exists():
+                old.unlink()   # ถ้ารอบนี้ล้ม ต้องไม่เหลือไฟล์รอบก่อนให้ auto-adj หยิบไปใช้
+    require_db_config(cfg)
+    connection = db.connect(cfg)
+    try:
+        connection.timeout = ADJ_QUERY_TIMEOUT_SECONDS
+        lots = db.select(connection, r14102_sql())
+        prices = db.select(connection, R05105_ROWS_SQL)
+        moved = db.select(connection, r14102_moved_sql(moved_since))[1] if moved_since else []
+    finally:
+        connection.close()
+    files = ((R14102_HEADERS, sorted_report(R14102_HEADERS, R14102_COLUMNS, R14102_SORT, *lots)),
+             (R05105_HEADERS, sorted_report(R05105_HEADERS, R05105_COLUMNS, R05105_SORT, *prices)))
+    for target, (headers, rows) in zip(targets, files):
+        write_csv(target, headers, rows)
+    log(f"ดึงจาก MSSQL ได้ LOT {len(lots[1]):,} แถว · ราคา {len(prices[1]):,} แถว เขียนที่ {folder}")
+    return {adj_compare.lot_key(sku, lot) for sku, lot in moved}
+
+
+def import_adj(cfg, folder, key, dry_run):
+    """ให้ auto-adj ตรวจและเขียนทีละไฟล์ (ไฟล์หนึ่งไม่ผ่าน อีกไฟล์ยังเขียนได้) คืน (exit code, บรรทัดสรุป)"""
+    codes, lines = [], []
+    for kind, label, _ in ADJ_FILES:
+        code, notes = run_importer(cfg, dry_run, cfg["adj_importer"], "auto-adj", extra=("--only", kind), folder=folder,
+                                   extra_env={"SUPABASE_SERVICE_KEY": key} if key else None)
+        codes.append(code)
+        lines += [f"{label}: {note}" for note in notes]
+    return next((c for c in codes if c), EXIT_OK), lines
+
+
+def job_adj(cfg, dry_run):
+    importer = load_adj_importer(cfg)   # ตรวจว่ามีบอทและ key ก่อนดึงข้อมูล
+    key, note = adj_service_key(cfg, importer)
+    if key is None and not dry_run:
+        raise AgentError(EXIT_CONFIG, f"เขียน Supabase ไม่ได้: {note}")
+    folder = cfg["out_dir"] / ADJ_DIR
+    export_adj(cfg, folder)
+    code, lines = import_adj(cfg, folder, key, dry_run)
+    if dry_run:
+        return code
+    if code == 0:
+        send_notice(cfg, "\n".join([f"✅ Stock agent · LOT และราคาจาก MSSQL · {host()}", *lines]))
+    else:
+        send_notice(cfg, "\n".join([f"❌ Stock agent · LOT และราคา ล้ม (exit {code}) · {host()}", *lines, ADJ_FALLBACK]))
+    return code
+
+
+def find_bot_adj_files(cfg, importer):
+    """ไฟล์ที่บอท export เช้านี้ คืน ({ชุด: (path, เวลาแก้ไขแบบเวลาไทยไม่มี timezone, แถว)}, เหตุผลของไฟล์ที่เทียบไม่ได้)
+
+    สองไฟล์มาจากคนละบอท ไฟล์ไหนไม่พร้อมก็ยังเทียบอีกไฟล์ได้
+    """
+    now = now_bkk()
+    found, problems = {}, []
+    for kind, _, name in ADJ_FILES:
+        path = importer.find_latest_file(str(cfg["promaxx_folder"]), importer.KINDS[kind]["glob"])
+        if path is None:
+            problems.append(f"ไม่พบ {name} ของบอท")
+            continue
+        path = Path(path)
+        mtime = datetime.fromtimestamp(path.stat().st_mtime, BANGKOK)
+        if mtime.date() != now.date():
+            problems.append(f"{path.name} ไม่ใช่ของวันนี้ (แก้ล่าสุด {mtime:%d/%m %H:%M})")
+            continue
+        if (now - mtime).total_seconds() < importer.STABILITY_WINDOW_S:
+            problems.append(f"{path.name} เพิ่งถูกแก้ อาจกำลังเขียน รันใหม่อีกครั้ง")
+            continue
+        rows = importer.read_rows(path)
+        wrong = importer.header_problems(rows, importer.KINDS[kind]["headers"])
+        if wrong:
+            problems.append(f"หัวคอลัมน์ของ {path.name} ผิด: " + " · ".join(wrong))
+            continue
+        found[kind] = (path, mtime.replace(tzinfo=None), rows)
+    return found, problems
+
+
+def compare_adj(cfg):
+    """เทียบกับไฟล์ที่บอท export เช้านี้ แล้วซ้อม auto-adj กับไฟล์ของ agent (ไม่เขียน Supabase)"""
+    importer = load_adj_importer(cfg)
+    key, key_note = adj_service_key(cfg, importer)
+    bot, problems = find_bot_adj_files(cfg, importer)
+    if not bot:
+        raise AgentError(EXIT_GUARD, f"ไฟล์ของบอทใน {cfg['promaxx_folder']} ยังเทียบไม่ได้: " + " · ".join(problems))
+    folder = cfg["out_dir"] / ADJ_COMPARE_DIR
+    moved = export_adj(cfg, folder, moved_since=bot["r14"][1] - adj_compare.MARGIN if "r14" in bot else None)
+    results, bot_files = {}, {}
+    for kind, label, name in ADJ_FILES:
+        if kind not in bot:
+            continue
+        path, mtime, bot_rows = bot[kind]
+        ours, theirs = (importer.PARSERS[kind](rows) for rows in (importer.read_rows(folder / name), bot_rows))
+        bot_files[label] = (path, mtime)
+        results[label] = (adj_compare.compare_lots(ours, theirs, moved, adj_compare.zero_lots(importer, bot_rows))
+                          if kind == "r14" else adj_compare.compare_prices(ours, theirs))
+    report = folder / f"compare-adj-{datetime.now():%Y%m%d-%H%M%S}.txt"
+    report.write_text(adj_compare.report_text(results, bot_files) + "\n", encoding="utf-8-sig")
+    code, notes = import_adj(cfg, folder, key, dry_run=True)
+    attention = bool(code or problems or key is None or any(adj_compare.needs_attention(r) for r in results.values()))
+    lines = [f"{'⚠️' if attention else '✅'} Stock agent · เทียบ LOT และราคา · {host()}",
+             *(adj_compare.summary_line(label, result) for label, result in results.items()),
+             *(f"เทียบไม่ได้: {problem}" for problem in problems)]
+    if key is None:
+        lines.append(f"ใช้จริงจะเขียน Supabase ไม่ได้: {key_note}")
+    lines.append(f"รายละเอียด: {report}")
+    lines.append("ด่านของ auto-adj (ซ้อม ไม่เขียน): " + ("ผ่าน" if code == 0 else f"ไม่ผ่าน (exit {code})"))
+    send_notice(cfg, "\n".join(lines + (notes if code else [])))
+    return code or (EXIT_GUARD if problems else EXIT_OK)
+
+
 # ── ตรวจการตั้งค่า ───────────────────────────────────────────────────────────
 
 def check(cfg):
@@ -802,6 +966,13 @@ def check(cfg):
         ok(f"บอท auto-r16: {cfg['r16_importer']}")
     except AgentError as e:
         log(f"⚠️ auto-r16 (ใช้เฉพาะคำสั่ง r16): {e}")
+    try:
+        adj_importer = load_adj_importer(cfg)
+        ok(f"บอท auto-adj: {cfg['adj_importer']}")
+        key, note = adj_service_key(cfg, adj_importer)
+        log(f"✅ พบ SUPABASE_SERVICE_KEY จาก {note}" if key else f"⚠️ Supabase (ใช้เฉพาะคำสั่ง adj): {note}")
+    except AgentError as e:
+        log(f"⚠️ auto-adj (ใช้เฉพาะคำสั่ง adj): {e}")
     telegram_problem = notify.config_problem(cfg["telegram_token"], cfg["telegram_chat"])
     log(f"⚠️ Telegram: {telegram_problem}" if telegram_problem else "✅ ตั้งค่า Telegram แล้ว (ทดสอบด้วย notify-test)")
     if cfg["r05_copy_folder"]:
@@ -830,7 +1001,7 @@ def check(cfg):
         ok(f"ล็อกอินเป็น {login} ฐานข้อมูล {database}")
         if is_sysadmin == 1 or is_owner == 1:
             fail(EXIT_CONFIG, "บัญชีนี้เป็น sysadmin/db_owner ต้องใช้บัญชีอ่านอย่างเดียว (create_stock_readonly.sql)")
-        probes = [(t, "1 AS ok") for t in dict.fromkeys(R05106_TABLES + R01102_TABLES + R16_TABLES)]
+        probes = [(t, "1 AS ok") for t in dict.fromkeys(R05106_TABLES + R01102_TABLES + R16_TABLES + ADJ_TABLES)]
         probes += [(t, ", ".join(columns)) for t, columns in column_grants().items()]
         for table, columns in probes:
             perms_sql = "SELECT " + ", ".join(_PERM.format(table=table, action=a) for a in ("INSERT", "UPDATE", "DELETE"))
@@ -874,6 +1045,10 @@ def main(argv=None):
     mode.add_argument("--late", action="store_true", help="เขียนแม้เลย 08:00 (IT ตัดสินใจเองเท่านั้น)")
     r16 = commands.add_parser("r16", help="R16 สาขายา (ไฟล์ให้ auto-r16)")
     r16.add_argument("--compare", action="store_true", help="เทียบกับไฟล์ของบอทแล้วซ้อม auto-r16 ไม่เขียน")
+    adj = commands.add_parser("adj", help="LOT และราคาของใบปรับปรุงสินค้า (R14.102 · R05.105)")
+    mode = adj.add_mutually_exclusive_group()
+    mode.add_argument("--compare", action="store_true", help="เทียบกับไฟล์ของบอทแล้วซ้อม auto-adj ไม่เขียน")
+    mode.add_argument("--dry-run", action="store_true", help="ให้ auto-adj ตรวจด่าน ไม่เขียน")
     commands.add_parser("notify-test", help="ส่งข้อความทดสอบเข้า Telegram")
     args = parser.parse_args(argv)
 
@@ -888,6 +1063,8 @@ def main(argv=None):
             return compare_r01(cfg) if args.compare else job_r01(cfg, args.dry_run, args.late)
         if args.command == "r16":
             return compare_r16(cfg) if args.compare else job_r16(cfg)
+        if args.command == "adj":
+            return compare_adj(cfg) if args.compare else job_adj(cfg, args.dry_run)
         if args.compare:
             return compare_r05(cfg)
         return job_r05(cfg, args.dry_run)
@@ -899,12 +1076,12 @@ def main(argv=None):
         traceback.print_exc()
         code, message = EXIT_ERROR, f"ผิดพลาดที่ไม่คาดคิด: {type(e).__name__} (ดู log)"
     log(f"❌ {message}")
-    if args.command in ("r05", "r01", "r16"):
-        report = args.command.upper()
+    if args.command in ("r05", "r01", "r16", "adj"):
+        report = "LOT และราคา" if args.command == "adj" else args.command.upper()
         if args.compare:
             send_notice(cfg, f"❌ Stock agent · เทียบ {report} ไม่ได้ (exit {code}) · {host()}\n{message}")
         elif not getattr(args, "dry_run", False):
-            fallback = {"r05": FALLBACK, "r01": R01_FALLBACK, "r16": R16_FALLBACK}[args.command]
+            fallback = {"r05": FALLBACK, "r01": R01_FALLBACK, "r16": R16_FALLBACK, "adj": ADJ_FALLBACK}[args.command]
             send_notice(cfg, f"❌ Stock agent · {report} ล้ม (exit {code}) · {host()}\n{message}\n{fallback}")
     return code
 

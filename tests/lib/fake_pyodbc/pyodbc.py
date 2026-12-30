@@ -90,6 +90,10 @@ class _Cursor:
             table = re.search(r"OBJECT_ID\('(\w+)'\)", sql).group(1)
             can = 1 if table in s.get("writable_tables", []) else 0
             return self._set(["can_INSERT", "can_UPDATE", "can_DELETE"], [[can, can, can]])
+        if "sqlite" in s:   # รัน SQL ของ agent จริงกับฐานข้อมูลจำลอง (คำสั่ง adj)
+            import promaxx_sqlite
+            columns, rows = promaxx_sqlite.query(s["sqlite"], sql)
+            return self._set([s.get("rename", {}).get(c, c) for c in columns], rows)
         if "r16" in s:   # query ของ r16 (เอกสารจ่าย/รับ/รออนุมัติ/อนุมัติ) — ข้อมูลแยกตามชนิดใน scenario["r16"]
             part = ("approvals" if sql.startswith("SELECT H.SYSBRANCHID AS SYSBRANCHID")
                     else "pending" if "FROM TRANS, VOUCHER, BRANCH, PERSON, EMPLOYEE" in sql

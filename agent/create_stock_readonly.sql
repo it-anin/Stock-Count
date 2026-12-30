@@ -46,7 +46,7 @@ GO
 ALTER ROLE [db_denydatawriter] ADD MEMBER [stock_readonly];
 GO
 
--- ขั้นที่ 4: ให้อ่านเฉพาะตารางที่ใช้ (R05.106 · R01.102 · R16 สาขายา) · เฟสถัดไปจะเพิ่มตารางในสคริปต์นี้
+-- ขั้นที่ 4: ให้อ่านเฉพาะตารางที่ใช้ (R05.106 · R01.102 · R16 สาขายา · LOT และราคา) · เฟสถัดไปจะเพิ่มตารางในสคริปต์นี้
 GRANT SELECT ON OBJECT::dbo.ITEMS          TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.ITEMBARCODE    TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.ITEMUNIT       TO [stock_readonly];
@@ -63,12 +63,13 @@ GRANT SELECT ON OBJECT::dbo.WAREHOUSE      TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.BRANCH         TO [stock_readonly];
 GO
 
--- ตารางเอกสาร (มียอดขาย ลูกค้า ราคา) ให้อ่านเฉพาะคอลัมน์ที่ใช้คิดยอดคงเหลือและ R16 เท่านั้น
+-- ตารางเอกสาร (มียอดขาย ลูกค้า ราคา) ให้อ่านเฉพาะคอลัมน์ที่ใช้คิดยอดคงเหลือ R16 และ LOT เท่านั้น
 -- DATEAPPROVE = เวลาอนุมัติ ใช้ตอน --compare · SYSPERSONID/SYSSALEID ใช้แค่ JOIN ของ R04.166
 GRANT SELECT ON OBJECT::dbo.TRANS (SYSTRANNO, TRANNO, TRANDATE, SYSVOUCHERID, SYSBRANCHID, SYSWAREHOUSEID,
                                    FCANCEL, FAPPROVE, FTaxInvoiceReplacement, FVoidTaxInvoice,
                                    DATEAPPROVE, SYSPERSONID, SYSSALEID) TO [stock_readonly];
-GRANT SELECT ON OBJECT::dbo.TRANDETAILITEM (SYSTRANNO, SYSITEMID, BASEQUANTITY, FPROCESS, SCANCODE) TO [stock_readonly];
+GRANT SELECT ON OBJECT::dbo.TRANDETAILITEM (SYSTRANNO, SYSITEMID, BASEQUANTITY, FPROCESS, SCANCODE,
+                                            LOTNO, EXPIREDATE) TO [stock_readonly];
 GRANT SELECT ON OBJECT::dbo.VOUCHER (SYSVOUCHERID, FSTOCKMAIN, VOUCHERINOUT) TO [stock_readonly];
 -- ลูกค้าและพนักงาน: อ่านได้แค่คอลัมน์ ID (อ่านชื่อไม่ได้) ใช้ JOIN ให้ได้แถวเดียวกับรายงาน R04.166
 GRANT SELECT ON OBJECT::dbo.PERSON (SYSPERSONID) TO [stock_readonly];
